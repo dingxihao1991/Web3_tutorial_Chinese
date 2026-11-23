@@ -38,7 +38,21 @@
       }
     }
   },
+  "lesson-3/FundToken.sol": {
+    "__sources__": {
+      "lesson-3/FundToken.sol": {
+        "content": "//SPDX-License-Identifier: MIT\r\npragma solidity ^0.8.20;\r\n\r\ncontract FundToken {\r\n    // 1. 通证的名字\r\n    // 2. 通证的简称\r\n    // 3. 通证的发行数量\r\n    // 4. owner地址\r\n    // 5. balance address => uint256\r\n    string public tokenName;\r\n    string public tokenSymbol;\r\n    uint256 public totalSupply;\r\n    address public owner;\r\n    mapping(address => uint256) public balances;\r\n\r\n    constructor(string memory _tokenName, string memory _tokenSymbol) {\r\n        tokenName = _tokenName;\r\n        tokenSymbol = _tokenSymbol;\r\n        owner = msg.sender;\r\n    }\r\n\r\n    // mint: 获取通证\r\n    function mint(uint256 amountToMint) public {\r\n        balances[msg.sender] += amountToMint;\r\n        totalSupply += amountToMint;\r\n    }\r\n\r\n    // transfer: transfer 通证\r\n    function transfer(address payee, uint256 amount) public {\r\n        require(balances[msg.sender] >= amount, \"You do not have enough balance to transfer\");\r\n        balances[msg.sender] -= amount;\r\n        balances[payee] += amount;\r\n    } \r\n\r\n    // balanceOf: 查看某一个地址的通证数量\r\n    function balanceOf(address addr) public view returns(uint256) {\r\n        return balances[addr];\r\n    }\r\n\r\n}",
+        "file": "lesson-3/FundToken.sol"
+      }
+    }
+  },
   "@openzeppelin/contracts/token/ERC20/ERC20.sol": {
+    "./IERC20.sol": ".deps/npm/@openzeppelin/contracts@5.6.1/token/ERC20/IERC20.sol",
+    "./extensions/IERC20Metadata.sol": ".deps/npm/@openzeppelin/contracts@5.6.1/token/ERC20/extensions/IERC20Metadata.sol",
+    "../../utils/Context.sol": ".deps/npm/@openzeppelin/contracts@5.6.1/utils/Context.sol",
+    "../../interfaces/draft-IERC6093.sol": ".deps/npm/@openzeppelin/contracts@5.6.1/interfaces/draft-IERC6093.sol"
+  },
+  "@openzeppelin/contracts@5.6.1/token/ERC20/ERC20.sol": {
     "./IERC20.sol": ".deps/npm/@openzeppelin/contracts@5.6.1/token/ERC20/IERC20.sol",
     "./extensions/IERC20Metadata.sol": ".deps/npm/@openzeppelin/contracts@5.6.1/token/ERC20/extensions/IERC20Metadata.sol",
     "../../utils/Context.sol": ".deps/npm/@openzeppelin/contracts@5.6.1/utils/Context.sol",
@@ -46,12 +60,6 @@
   },
   "@openzeppelin/contracts/token/ERC20/extensions/IERC20Metadata.sol": {
     "../IERC20.sol": ".deps/npm/@openzeppelin/contracts@5.6.1/token/ERC20/IERC20.sol"
-  },
-  "@openzeppelin/contracts@5.6.1/token/ERC20/ERC20.sol": {
-    "./IERC20.sol": ".deps/npm/@openzeppelin/contracts@5.6.1/token/ERC20/IERC20.sol",
-    "./extensions/IERC20Metadata.sol": ".deps/npm/@openzeppelin/contracts@5.6.1/token/ERC20/extensions/IERC20Metadata.sol",
-    "../../utils/Context.sol": ".deps/npm/@openzeppelin/contracts@5.6.1/utils/Context.sol",
-    "../../interfaces/draft-IERC6093.sol": ".deps/npm/@openzeppelin/contracts@5.6.1/interfaces/draft-IERC6093.sol"
   },
   "@openzeppelin/contracts@5.6.1/token/ERC20/extensions/IERC20Metadata.sol": {
     "../IERC20.sol": ".deps/npm/@openzeppelin/contracts@5.6.1/token/ERC20/IERC20.sol"
@@ -61,7 +69,7 @@
     "./FundMe.sol": "lesson-3/FundMe.sol",
     "__sources__": {
       "lesson-3/FundTokenERC20.sol": {
-        "content": "//SPDX-License-Identifier: MIT\r\n\r\npragma solidity ^0.8.20;\r\n\r\n// FundMe\r\n// 1. 让FundMe的参与者，基于 mapping 来领取相应数量的通证\r\n// 2. 让FundMe的参与者，transfer 通证\r\n// 3. 在使用完成以后，需要burn 通证\r\n\r\nimport {ERC20} from \"@openzeppelin/contracts/token/ERC20/ERC20.sol\";\r\nimport {FundMe} from \"./FundMe.sol\";\r\n\r\ncontract FundTokenERC20 is ERC20 {\r\n    FundMe fundMe;\r\n    constructor(address fundMeAddr) ERC20(\"FundTokenERC20\", \"FT\") {\r\n        fundMe = FundMe(fundMeAddr);\r\n    }\r\n\r\n    function mint(uint256 amountToMint) public {\r\n        // require(fundMe.fundersToAmount(msg.sender) >= amountToMint, \"You cannot mint this many tokens\");\r\n        // require(fundMe.getFundSuccess(), \"The fundme is not completed yet\");\r\n        // _mint(msg.sender, amountToMint);\r\n        // fundMe.setFunderToAmount(msg.sender, fundMe.fundersToAmount(msg.sender) - amountToMint);\r\n    }\r\n\r\n    function claim(uint256 amountToClaim) public {\r\n\r\n    }\r\n}",
+        "content": "//SPDX-License-Identifier: MIT\r\n\r\npragma solidity ^0.8.20;\r\n\r\n// FundMe\r\n// 1. 让FundMe的参与者，基于 mapping 来领取相应数量的通证\r\n// 2. 让FundMe的参与者，transfer 通证\r\n// 3. 在使用完成以后，需要burn 通证\r\n\r\nimport {ERC20} from \"@openzeppelin/contracts/token/ERC20/ERC20.sol\";\r\nimport {FundMe} from \"./FundMe.sol\";\r\n\r\ncontract FundTokenERC20 is ERC20 {\r\n    FundMe fundMe;\r\n    constructor(address fundMeAddr) ERC20(\"FundTokenERC20\", \"FT\") {\r\n        fundMe = FundMe(fundMeAddr);\r\n    }\r\n\r\n    function mint(uint256 amountToMint) public {\r\n        require(fundMe.fundersToAmount(msg.sender) >= amountToMint, \"You cannot mint this many tokens\");\r\n        require(fundMe.getFundSuccess(), \"The fundme is not completed yet\");\r\n        _mint(msg.sender, amountToMint);\r\n        fundMe.setFunderToAmount(msg.sender, fundMe.fundersToAmount(msg.sender) - amountToMint);\r\n    }\r\n\r\n    function claim(uint256 amountToClaim) public {\r\n        // complete cliam\r\n        require(balanceOf(msg.sender) >= amountToClaim, \"You dont have enough ERC20 tokens\");\r\n        require(fundMe.getFundSuccess(), \"The fundme is not completed yet\");\r\n        /*to add */\r\n        // burn amountToClaim Tokens       \r\n        _burn(msg.sender, amountToClaim);\r\n    }\r\n}",
         "file": "lesson-3/FundTokenERC20.sol"
       },
       "@openzeppelin/contracts/token/ERC20/ERC20.sol": {
@@ -96,13 +104,5 @@
   },
   "lesson-3/FundMe.sol": {
     "@chainlink/contracts/src/v0.8/shared/interfaces/AggregatorV3Interface.sol": ".deps/npm/@chainlink/contracts@1.5.0/src/v0.8/shared/interfaces/AggregatorV3Interface.sol"
-  },
-  "lesson-3/FundToken.sol": {
-    "__sources__": {
-      "lesson-3/FundToken.sol": {
-        "content": "//SPDX-License-Identifier: MIT\r\npragma solidity ^0.8.20;\r\n\r\ncontract FundToken {\r\n    // 1. 通证的名字\r\n    // 2. 通证的简称\r\n    // 3. 通证的发行数量\r\n    // 4. owner地址\r\n    // 5. balance address => uint256\r\n    string public tokenName;\r\n    string public tokenSymbol;\r\n    uint256 public totalSupply;\r\n    address public owner;\r\n    mapping(address => uint256) public balances;\r\n\r\n    constructor(string memory _tokenName, string memory _tokenSymbol) {\r\n        tokenName = _tokenName;\r\n        tokenSymbol = _tokenSymbol;\r\n        owner = msg.sender;\r\n    }\r\n\r\n    // mint: 获取通证\r\n    function mint(uint256 amountToMint) public {\r\n        balances[msg.sender] += amountToMint;\r\n        totalSupply += amountToMint;\r\n    }\r\n\r\n    // transfer: transfer 通证\r\n    function transfer(address payee, uint256 amount) public {\r\n        require(balances[msg.sender] >= amount, \"You do not have enough balance to transfer\");\r\n        balances[msg.sender] -= amount;\r\n        balances[payee] += amount;\r\n    } \r\n\r\n    // balanceOf: 查看某一个地址的通证数量\r\n    function balanceOf(address addr) public view returns(uint256) {\r\n        return balances[addr];\r\n    }\r\n\r\n}",
-        "file": "lesson-3/FundToken.sol"
-      }
-    }
   }
 }
