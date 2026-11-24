@@ -26,6 +26,10 @@ contract FundMe {
     uint256 deploymentTimestamp; //部署时间，单位秒
     uint256 lockTime; //秒，用户自己锁定时间
 
+    address erc20Addr;
+
+    bool public getFundSuccess = false;
+
     constructor(uint256 _lockTime) {
         // sepolia testnet
         dataFeed = AggregatorV3Interface(0x694AA1769357215DE4FAC081bf1f309aDC325306);
@@ -45,6 +49,15 @@ contract FundMe {
         _;
     }
 
+    function setFunderToAmount(address funder, uint256 amountToUpdate) external {
+        require(msg.sender == erc20Addr, "you do not have permission to call this funtion");
+        fundersToAmount[funder] = amountToUpdate;
+    }
+
+    function setErc20Addr(address _erc20Addr) public onlyOwner {
+        erc20Addr = _erc20Addr;
+    }
+    
     //require(条件, "消息") 只在条件为 false 时 revert 并回滚；为 true 时继续执行，消息不消耗 gas 中的存储（仅 revert 时返回）。
     function fund() external payable {
         require(convertEthToUsd(msg.value) >= MINIMUM_VALUE, "Send more ETH");
