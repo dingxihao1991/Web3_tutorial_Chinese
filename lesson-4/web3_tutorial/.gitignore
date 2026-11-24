@@ -1,0 +1,11 @@
+node_modules/
+**/node_modules/
+cache/
+artifacts/
+.env
+*.log
+.vscode/
+.idea/
+coverage/
+coverage.json
+typechain-types/
