@@ -24,7 +24,7 @@ contract FundMe {
     uint256 public ethPrice;
 
     uint256 deploymentTimestamp; //部署时间，单位秒
-    uint256 lockTime; //秒，用户自己锁定时间
+    uint256 public lockTime; //秒，用户自己锁定时间
 
     address erc20Addr;
 
