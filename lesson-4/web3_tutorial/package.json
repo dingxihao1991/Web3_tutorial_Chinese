@@ -7,7 +7,10 @@
     "test": "test"
   },
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "npx hardhat test",
+    "compile": "npx hardhat compile",
+    "deploy": "npx hardhat ignition deploy ignition/modules/FundMe.js",
+    "deploy:sepolia": "npx hardhat ignition deploy ignition/modules/FundMe.js --network sepolia"
   },
   "keywords": [],
   "author": "",
