@@ -1,5 +1,4 @@
 require("@nomicfoundation/hardhat-toolbox");
-require("dotenv").config();
 
 module.exports = {
   solidity: {
@@ -15,7 +14,7 @@ module.exports = {
     hardhat: {},
     sepolia: {
       url: process.env.SEPOLIA_RPC_URL || "",
-      ...(process.env.SEPOLIA_PRIVATE_KEY ? { accounts: [process.env.SEPOLIA_PRIVATE_KEY] } : {}),
+      accounts: [process.env.SEPOLIA_PRIVATE_KEY || ""],
     },
   },
 };
