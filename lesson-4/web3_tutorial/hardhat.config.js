@@ -21,12 +21,12 @@ module.exports = {
     hardhat: {},
     sepolia: {
       url: SEPOLIA_URL, //alchemy infura quickNode
-      accounts: [PRIVATE_KEY],
+      accounts: [PRIVATE_KEY, "00541a69a52bf4d33ef4ab924c2ba47ee232f7c806caf8781ffd0861041aefa5"],
       chainId: 11155111,
     },
   },
   etherscan: {
-    apiKey: ETHERSCAN_API_KEY,
+    apiKey: ETHERSCAN_API_KEY, //验证合约用的
   },
   // 关掉 Sourcify，避免每次 verify 都刷 INFO 提示
   sourcify: {

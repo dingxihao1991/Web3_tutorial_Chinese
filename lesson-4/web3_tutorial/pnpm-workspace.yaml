@@ -1,0 +1,4 @@
+allowBuilds:
+  '@arbitrum/nitro-contracts': true
+  keccak: true
+  secp256k1: true
