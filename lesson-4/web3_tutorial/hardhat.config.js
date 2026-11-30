@@ -1,9 +1,16 @@
 require("@nomicfoundation/hardhat-toolbox");
+require("@chainlink/env-enc").config();
+
+const SEPOLIA_URL = process.env.SEPOLIA_URL
+const PRIVATE_KEY = process.env.PRIVATE_KEY
+const ETHERSCAN_API_KEY = process.env.ETHERSCAN_API_KEY
+
 
 module.exports = {
   solidity: {
     version: "0.8.20",
     settings: {
+      evmVersion: "shanghai",
       optimizer: {
         enabled: true,
         runs: 200,
@@ -13,8 +20,16 @@ module.exports = {
   networks: {
     hardhat: {},
     sepolia: {
-      url: process.env.SEPOLIA_RPC_URL || "",
-      accounts: [process.env.SEPOLIA_PRIVATE_KEY || ""],
+      url: SEPOLIA_URL, //alchemy infura quickNode
+      accounts: [PRIVATE_KEY],
+      chainId: 11155111,
     },
+  },
+  etherscan: {
+    apiKey: ETHERSCAN_API_KEY,
+  },
+  // 关掉 Sourcify，避免每次 verify 都刷 INFO 提示
+  sourcify: {
+    enabled: false,
   },
 };
