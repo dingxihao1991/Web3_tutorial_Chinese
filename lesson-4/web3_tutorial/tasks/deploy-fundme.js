@@ -1,3 +1,7 @@
+// 使用 npx hardhat help 能看到2个task指令
+// 1 执行 npx hardhat deploy-fundme --network sepolia 能部署合约
+// 2 执行 npx hardhat interact-fundme --addr xxxxx --network sepolia 能互动合约
+
 const { task } = require("hardhat/config")
 
 task("deploy-fundme", "deploy and verify fundme conract").setAction(async(taskArgs, hre) => {

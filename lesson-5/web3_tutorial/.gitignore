@@ -1,0 +1,15 @@
+node_modules/
+**/node_modules/
+cache/
+artifacts/
+.env
+.env.enc
+.env.enc.pw
+*.log
+.vscode/
+.idea/
+coverage/
+coverage.json
+typechain-types/
+pnpm-lock.yaml
+pnpm-workspace.yaml
