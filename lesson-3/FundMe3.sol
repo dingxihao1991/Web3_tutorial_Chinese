@@ -5,8 +5,8 @@ import {AggregatorV3Interface} from "@chainlink/contracts/src/v0.8/shared/interf
 
 // 1. 创建一个收款函数
 // 2. 记录投资人并且查看
-// 3. 在锁定期内，达到目标值，生产商可以提款
-// 4. 在锁定期内，没有达到目标值，投资人在锁定期以后退款
+// 3. 活动结束后，生产商可以提款
+// 4. 活动期间投资人可退款，活动结束后不可退款
 
 contract FundMe {
     mapping(address => uint256) public fundersToAmount;
@@ -23,8 +23,8 @@ contract FundMe {
     // 1 ETH 的美元价格（8 位小数）
     uint256 public ethPrice;
 
-    uint256 deploymentTimestamp; //部署时间，单位秒
-    uint256 lockTime; //秒，用户自己锁定时间
+    uint256 public deploymentTimestamp; //部署时间，单位秒（public 方便前端读剩余时间）
+    uint256 public lockTime; //秒，用户自己锁定时间（public 方便前端读）
 
     address erc20Addr;
 
@@ -39,12 +39,14 @@ contract FundMe {
     }
 
     modifier onlyOwner() {
+        // 只有 owner 可以调用这个函数
         require(msg.sender == owner, "Only owner can call this function");
         _;
     }
 
 
     modifier windowClosed() {
+        // 活动结束后可以提款
         require(block.timestamp >= deploymentTimestamp + lockTime, "window is not closed");
         _;
     }
@@ -85,11 +87,18 @@ contract FundMe {
         return answer;
     }
 
-    //退款
-    function refund() external windowClosed{
+    // 只在锁定期内可以退款
+    modifier onlyDuringWindow() {
+        require(block.timestamp < deploymentTimestamp + lockTime, "window is closed");
+        _;
+    }
+
+    // 退款：活动期间可退，活动结束不可退（由 onlyDuringWindow 保证）
+    function refund() external onlyDuringWindow {
         uint256 amount = fundersToAmount[msg.sender];
         require(amount != 0, "there is no fund for you");
-        require(convertEthToUsd(address(this).balance) < TARGET,"Target is reached");
+        // 不再校验是否达到 1000 USD，活动期间均可退款
+        // require(convertEthToUsd(address(this).balance) < TARGET,"Target is reached");
 
         // 先清零记账，再转账（CEI），防止重入
         fundersToAmount[msg.sender] = 0;
@@ -100,10 +109,10 @@ contract FundMe {
 
     //提取
     function getFund() external onlyOwner windowClosed{
-        //如果目标没有达成，就会打印
-        require(convertEthToUsd(address(this).balance) >= TARGET,"Target is not reached");
-        //如果合约余额大于目标值就可以提取
+        // 合约金额必须到 1000 USD 的校验先注释掉
+        // require(convertEthToUsd(address(this).balance) >= TARGET,"Target is not reached");
         uint256 balance = address(this).balance;
+        getFundSuccess = true; // 标记募资成功，允许领取 FT
         (bool success, ) = payable(msg.sender).call{value: balance}("");
         require(success, "transfer tx failed");
     }

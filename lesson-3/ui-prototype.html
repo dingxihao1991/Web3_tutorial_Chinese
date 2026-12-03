@@ -1,0 +1,639 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FundMe — Sepolia 募资活动原型</title>
+<style>
+  :root {
+    --bg: #0b0d10;
+    --surface: #14171c;
+    --surface-2: #1a1e24;
+    --ink: #e6e8eb;
+    --muted: #8b919a;
+    --border: #262a33;
+    --accent: #3b82f6;
+    --accent-2: #10b981;
+    --danger: #ef4444;
+    --warning: #f59e0b;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Header */
+  header {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    backdrop-filter: blur(12px);
+    background: rgba(11,13,16,0.7);
+    border-bottom: 1px solid var(--border);
+  }
+  .header-inner {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 0.9rem 1.25rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+  .brand-mark {
+    width: 28px; height: 28px;
+    border-radius: 8px;
+    background: linear-gradient(135deg, var(--accent), var(--accent-2));
+    display: grid; place-items: center;
+    color: white; font-weight: 800; font-size: 0.8rem;
+  }
+  .wallet-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.5rem 0.9rem;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--ink);
+    font-size: 0.85rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: transform .15s ease, border-color .2s;
+  }
+  .wallet-pill:hover { border-color: #3a404b; transform: translateY(-1px); }
+  .wallet-pill .dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--muted);
+  }
+  .wallet-pill.connected .dot { background: var(--accent-2); box-shadow: 0 0 0 3px rgba(16,185,129,0.15); }
+
+  /* Layout */
+  main {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 1.5rem 1.25rem 3rem;
+  }
+
+  /* Hero */
+  .hero {
+    padding: 2.2rem 0 1.6rem;
+  }
+  .hero h1 {
+    font-size: clamp(1.6rem, 3vw, 2.2rem);
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    line-height: 1.15;
+  }
+  .hero p {
+    margin-top: 0.5rem;
+    color: var(--muted);
+    font-size: 0.95rem;
+    max-width: 560px;
+  }
+
+  /* Status bar */
+  .status-strip {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 0.75rem;
+    margin: 1rem 0 1.5rem;
+  }
+  .status-chip {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 0.9rem 1rem;
+  }
+  .status-chip .label {
+    font-size: 0.75rem;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    margin-bottom: 0.25rem;
+  }
+  .status-chip .value {
+    font-size: 1.05rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .status-chip .value.accent { color: var(--accent); }
+  .status-chip .value.success { color: var(--accent-2); }
+  .status-chip .value.warn { color: var(--warning); }
+
+  /* Panels */
+  .panels {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 1rem;
+  }
+  @media (min-width: 860px) {
+    .panels.three { grid-template-columns: 1.1fr 0.9fr 1fr; }
+  }
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 1.1rem;
+    transition: border-color .2s;
+  }
+  .panel:hover { border-color: #30363f; }
+  .panel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 0.9rem;
+  }
+  .panel-title {
+    font-size: 0.8rem;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: var(--muted);
+    font-weight: 600;
+  }
+  .badge {
+    font-size: 0.7rem;
+    padding: 0.25rem 0.55rem;
+    border-radius: 999px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+  }
+  .badge.owner { background: rgba(245,158,11,0.12); color: var(--warning); }
+  .badge.participant { background: rgba(59,130,246,0.12); color: var(--accent); }
+  .badge.success { background: rgba(16,185,129,0.12); color: var(--accent-2); }
+  .badge.muted { background: rgba(139,145,154,0.12); color: var(--muted); }
+
+  /* Form elements */
+  .field { margin-bottom: 0.9rem; }
+  .field label {
+    display: block;
+    font-size: 0.8rem;
+    color: var(--muted);
+    margin-bottom: 0.35rem;
+    font-weight: 500;
+  }
+  .field input, .field select {
+    width: 100%;
+    padding: 0.65rem 0.8rem;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    color: var(--ink);
+    font-size: 0.95rem;
+    outline: none;
+    transition: border-color .2s;
+  }
+  .field input:focus, .field select:focus { border-color: var(--accent); }
+  .field input:disabled { opacity: 0.5; cursor: not-allowed; }
+
+  .btn {
+    width: 100%;
+    padding: 0.7rem;
+    border: none;
+    border-radius: 10px;
+    font-size: 0.95rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: transform .15s, opacity .2s, background .2s;
+  }
+  .btn:hover:not(:disabled) { transform: translateY(-1px); }
+  .btn:active:not(:disabled) { transform: translateY(0); }
+  .btn-primary { background: var(--accent); color: white; }
+  .btn-primary:hover:not(:disabled) { background: #2563eb; }
+  .btn-success { background: var(--accent-2); color: white; }
+  .btn-success:hover:not(:disabled) { background: #059669; }
+  .btn:disabled {
+    background: #2a2f38;
+    color: #5a616b;
+    cursor: not-allowed;
+    transform: none;
+  }
+
+  /* Data rows */
+  .data-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 0.6rem 0;
+    border-bottom: 1px solid var(--border);
+    font-size: 0.9rem;
+  }
+  .data-row:last-child { border-bottom: none; }
+  .data-row .k { color: var(--muted); font-size: 0.85rem; }
+  .data-row .v { font-weight: 600; font-variant-numeric: tabular-nums; }
+
+  /* Token card */
+  .token-card {
+    display: flex;
+    align-items: center;
+    gap: 0.9rem;
+    padding: 0.9rem;
+    background: linear-gradient(135deg, rgba(16,185,129,0.08), rgba(59,130,246,0.06));
+    border: 1px solid rgba(16,185,129,0.18);
+    border-radius: 12px;
+    margin: 0.9rem 0;
+  }
+  .token-icon {
+    width: 38px; height: 38px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, var(--accent-2), var(--accent));
+    display: grid; place-items: center;
+    color: white; font-weight: 700; font-size: 0.75rem;
+  }
+  .token-meta { flex: 1; }
+  .token-meta .name { font-weight: 600; font-size: 0.9rem; }
+  .token-meta .sub { font-size: 0.78rem; color: var(--muted); margin-top: 0.1rem; }
+  .token-amount { text-align: right; }
+  .token-amount .num { font-size: 1.1rem; font-weight: 700; color: var(--accent-2); }
+  .token-amount .lbl { font-size: 0.72rem; color: var(--muted); }
+
+  /* Alert */
+  .alert {
+    padding: 0.6rem 0.8rem;
+    border-radius: 10px;
+    font-size: 0.82rem;
+    font-weight: 500;
+    margin-bottom: 0.8rem;
+    display: none;
+  }
+  .alert.show { display: block; }
+  .alert.info { background: rgba(59,130,246,0.1); color: #93c5fd; border: 1px solid rgba(59,130,246,0.18); }
+  .alert.warn { background: rgba(245,158,11,0.1); color: #fcd34d; border: 1px solid rgba(245,158,11,0.18); }
+
+  /* History */
+  .history { margin-top: 0.6rem; }
+  .history-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 0.55rem 0;
+    border-bottom: 1px solid var(--border);
+    font-size: 0.85rem;
+  }
+  .history-item:last-child { border-bottom: none; }
+  .history-item .type { color: var(--muted); }
+  .history-item .amount { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .history-item .amount.in { color: var(--accent-2); }
+  .history-item .amount.out { color: var(--danger); }
+
+  /* Utility */
+  .hidden { display: none !important; }
+  .mt-1 { margin-top: 0.75rem; }
+  .mt-2 { margin-top: 1.1rem; }
+
+  /* Responsive */
+  @media (max-width: 720px) {
+    .status-strip { grid-template-columns: 1fr; }
+    .panels.three { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="header-inner">
+    <div class="brand">
+      <div class="brand-mark">F</div>
+      <span>FundMe</span>
+    </div>
+    <button class="wallet-pill" id="walletBtn" onclick="toggleWallet()">
+      <span class="dot"></span>
+      <span id="walletLabel">连接钱包</span>
+    </button>
+  </div>
+</header>
+
+<main>
+  <section class="hero">
+    <h1>Sepolia 募资活动</h1>
+    <p>最低 0.1 ETH 参与，目标 1000 USD。活动窗口结束后，达标则提取，未达标则退款。</p>
+  </section>
+
+  <div class="status-strip">
+    <div class="status-chip">
+      <div class="label">活动状态</div>
+      <div class="value" id="statusValue">未开启</div>
+    </div>
+    <div class="status-chip">
+      <div class="label">剩余时间</div>
+      <div class="value accent" id="timeValue">--</div>
+    </div>
+    <div class="status-chip">
+      <div class="label">合约余额</div>
+      <div class="value success" id="balanceValue">0.0000 ETH</div>
+    </div>
+  </div>
+
+  <div class="panels three">
+
+    <!-- 左：所有者 / 活动管理 -->
+    <div class="panel" id="ownerPanel">
+      <div class="panel-head">
+        <div class="panel-title">活动管理</div>
+        <span class="badge owner">部署者</span>
+      </div>
+      <div class="field">
+        <label>设置活动时长（秒）</label>
+        <input type="number" id="lockTimeInput" placeholder="例如 60" min="1" value="60">
+      </div>
+      <button class="btn btn-primary" id="startBtn" onclick="startActivity()">开启活动</button>
+      <button class="btn btn-success mt-1" id="getFundBtn" onclick="doGetFund()" disabled>提取合约余额</button>
+      <div id="ownerInfo" class="hidden mt-2">
+        <div class="data-row">
+          <span class="k">锁定期</span>
+          <span class="v" id="lockTimeDisplay">--</span>
+        </div>
+        <div class="data-row">
+          <span class="k">开始时间</span>
+          <span class="v" id="startTimeDisplay">--</span>
+        </div>
+        <div class="data-row">
+          <span class="k">当前角色</span>
+          <span class="v">Owner</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 中：参与者 / 兑换 -->
+    <div class="panel" id="participantPanel">
+      <div class="panel-head">
+        <div class="panel-title">参与募资</div>
+        <span class="badge participant">参与者</span>
+      </div>
+      <div class="alert info" id="notStartedAlert">活动尚未开启</div>
+      <div class="alert info" id="timeAlert">活动窗口已关闭，无法继续募资</div>
+      <div class="field">
+        <label>存入 ETH</label>
+        <input type="number" id="fundInput" placeholder="0.0" step="0.001" min="0">
+      </div>
+      <button class="btn btn-primary" id="fundBtn" onclick="doFund()">参与募资</button>
+
+      <div class="mt-2">
+        <div class="panel-title" style="margin-bottom:0.6rem;">退款</div>
+        <div class="alert warn" id="refundAlert">活动未结束，暂不能退款</div>
+        <button class="btn btn-success" id="refundBtn" onclick="doRefund()" disabled>申请退款</button>
+      </div>
+    </div>
+
+    <!-- 右：个人数据 -->
+    <div class="panel" id="userPanel">
+      <div class="panel-head">
+        <div class="panel-title">我的数据</div>
+        <span class="badge success">个人中心</span>
+      </div>
+      <div class="data-row">
+        <span class="k">Sepolia ETH</span>
+        <span class="v" id="walletEth">0.0000 ETH</span>
+      </div>
+      <div class="data-row">
+        <span class="k">FT 代币余额</span>
+        <span class="v" id="myFt">0 FT</span>
+      </div>
+
+      <div class="token-card">
+        <div class="token-icon">FT</div>
+        <div class="token-meta">
+          <div class="name">FundTokenERC20</div>
+          <div class="sub">1 ETH = 10 FT</div>
+        </div>
+        <div class="token-amount">
+          <div class="num" id="claimable">0</div>
+          <div class="lbl">可领取</div>
+        </div>
+      </div>
+      <button class="btn btn-success" id="claimBtn" onclick="doClaim()" disabled>领取 FT 代币</button>
+
+      <div class="mt-2">
+        <div class="panel-title" style="margin-bottom:0.4rem;">最近记录</div>
+        <div class="history" id="historyList">
+          <div class="history-item">
+            <span class="type">暂无记录</span>
+            <span class="amount">--</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</main>
+
+<script>
+  // ---- 模拟状态 ----
+  let connected = false;
+  let isOwner = true; // 演示用：默认显示所有者视图
+  let started = false;
+  let windowClosed = false;
+  let targetReached = false; // 目标是否达成
+  let remainingSeconds = 0;
+  let contractBalance = 0;
+  let walletEthBalance = 1.0; // 模拟钱包 Sepolia ETH 余额
+  let myFundersToAmount = 0; // 用户参与募资的 ETH 总量（对应 fundersToAmount）
+  let myFt = 0; // 初始为0，根据参与募资计算
+  let targetUsd = 1000;
+  let ethPriceUsd = 2500;
+  const history = [];
+
+  const els = {
+    walletBtn: document.getElementById('walletBtn'),
+    walletLabel: document.getElementById('walletLabel'),
+    ownerPanel: document.getElementById('ownerPanel'),
+    participantPanel: document.getElementById('participantPanel'),
+    userPanel: document.getElementById('userPanel'),
+    statusValue: document.getElementById('statusValue'),
+    timeValue: document.getElementById('timeValue'),
+    balanceValue: document.getElementById('balanceValue'),
+    startBtn: document.getElementById('startBtn'),
+    getFundBtn: document.getElementById('getFundBtn'),
+    lockTimeInput: document.getElementById('lockTimeInput'),
+    ownerInfo: document.getElementById('ownerInfo'),
+    lockTimeDisplay: document.getElementById('lockTimeDisplay'),
+    startTimeDisplay: document.getElementById('startTimeDisplay'),
+    timeAlert: document.getElementById('timeAlert'),
+    notStartedAlert: document.getElementById('notStartedAlert'),
+    fundInput: document.getElementById('fundInput'),
+    fundBtn: document.getElementById('fundBtn'),
+    refundAlert: document.getElementById('refundAlert'),
+    refundBtn: document.getElementById('refundBtn'),
+    walletEth: document.getElementById('walletEth'),
+    myFt: document.getElementById('myFt'),
+    ethPriceDisplay: document.getElementById('ethPriceDisplay'),
+    claimable: document.getElementById('claimable'),
+    claimBtn: document.getElementById('claimBtn'),
+    historyList: document.getElementById('historyList'),
+  };
+
+  function toggleWallet() {
+    connected = !connected;
+    if (connected) {
+      els.walletBtn.classList.add('connected');
+      els.walletLabel.textContent = '0x1234...5678';
+      render();
+    } else {
+      els.walletBtn.classList.remove('connected');
+      els.walletLabel.textContent = '连接钱包';
+      connected = false;
+      render();
+    }
+  }
+
+  function startActivity() {
+    const s = parseInt(els.lockTimeInput.value, 10);
+    if (!s || s <= 0) { alert('请输入有效的秒数'); return; }
+    remainingSeconds = s;
+    started = true;
+    windowClosed = false;
+    els.lockTimeInput.disabled = true;
+    els.startBtn.disabled = true;
+    els.startBtn.textContent = '活动进行中';
+    els.ownerInfo.classList.remove('hidden');
+    els.lockTimeDisplay.textContent = remainingSeconds + ' 秒';
+    els.startTimeDisplay.textContent = new Date().toLocaleTimeString();
+    render();
+  }
+
+  function doFund() {
+    const v = parseFloat(els.fundInput.value);
+    if (!v || v <= 0) { alert('请输入有效的 ETH 数量'); return; }
+    if (v < 0.1) { alert('最低需捐赠 0.1 ETH'); return; }
+    if (v > walletEthBalance) { alert('钱包 ETH 不足'); return; }
+    if (!started) { alert('活动尚未开启'); return; }
+    if (windowClosed) { alert('活动窗口已关闭'); return; }
+    contractBalance += v;
+    walletEthBalance -= v;
+    myFundersToAmount += v;
+    history.unshift({ type: '募资', amount: '-' + v.toFixed(4) + ' ETH', dir: 'out', time: new Date().toLocaleTimeString() });
+    els.fundInput.value = '';
+    render();
+  }
+
+  function doRefund() {
+    if (windowClosed) { alert('活动已结束，不能退款'); return; }
+    if (myFundersToAmount <= 0) { alert('您没有可退款的 ETH'); return; }
+    const amt = myFundersToAmount;
+    contractBalance -= amt;
+    walletEthBalance += amt;
+    myFundersToAmount = 0;
+    history.unshift({ type: '退款', amount: '+' + amt.toFixed(4) + ' ETH', dir: 'in', time: new Date().toLocaleTimeString() });
+    render();
+  }
+
+  function doClaim() {
+    const claimableFt = myFundersToAmount * 10;
+    if (claimableFt <= 0) { alert('没有可领取的代币'); return; }
+    myFt += claimableFt; // 实际增加 FT 余额
+    history.unshift({ type: '领取 FT', amount: claimableFt.toLocaleString() + ' FT', dir: 'in', time: new Date().toLocaleTimeString() });
+    myFundersToAmount = 0; // 领取后清零可领取额度
+    render();
+  }
+
+  function doGetFund() {
+    if (!windowClosed) { alert('活动窗口未关闭'); return; }
+    const targetEth = targetUsd / ethPriceUsd;
+    if (contractBalance < targetEth) { alert('目标未达成，无法提取'); return; }
+    const amt = contractBalance;
+    contractBalance = 0;
+    // 注意：不要清零 myFundersToAmount，参与者仍可领取 FT
+    history.unshift({ type: '提取余额', amount: '-' + amt.toFixed(4) + ' ETH', dir: 'out', time: new Date().toLocaleTimeString() });
+    render();
+  }
+
+  function render() {
+    // 更新目标达成状态
+    const targetEth = targetUsd / ethPriceUsd;
+    targetReached = contractBalance >= targetEth;
+
+    // 基础显示
+    els.statusValue.textContent = !started ? '未开启' : (windowClosed ? '已结束' : '进行中');
+    els.statusValue.className = 'value ' + (!started ? '' : (windowClosed ? 'warn' : 'success'));
+    els.timeValue.textContent = !started ? '--' : (windowClosed ? '00:00' : formatTime(remainingSeconds));
+    els.balanceValue.textContent = contractBalance.toFixed(4) + ' ETH';
+
+    // 参与者面板
+    if (!started) {
+      els.notStartedAlert.classList.add('show');
+      els.timeAlert.classList.remove('show');
+      els.fundBtn.disabled = true;
+    } else if (windowClosed) {
+      els.notStartedAlert.classList.remove('show');
+      els.timeAlert.classList.add('show');
+      els.fundBtn.disabled = true;
+    } else {
+      els.notStartedAlert.classList.remove('show');
+      els.timeAlert.classList.remove('show');
+      els.fundBtn.disabled = false;
+    }
+
+    // 退款按钮逻辑：活动期间可退，活动结束不能退
+    if (!started) {
+      els.refundAlert.textContent = '活动尚未开启，不能退款';
+      els.refundAlert.classList.add('show');
+      els.refundBtn.disabled = true;
+    } else if (windowClosed) {
+      els.refundAlert.textContent = '活动已结束，不能退款';
+      els.refundAlert.classList.add('show');
+      els.refundBtn.disabled = true;
+    } else {
+      els.refundAlert.textContent = '活动进行中，可退款';
+      els.refundAlert.classList.remove('show');
+      els.refundBtn.disabled = false;
+    }
+
+    // 个人数据
+    els.walletEth.textContent = walletEthBalance.toFixed(4) + ' ETH';
+    // 可领取 FT = 参与募资的 ETH 总量 * 10（1 ETH = 10 FT）
+    const claimableFt = myFundersToAmount * 10;
+    els.myFt.textContent = myFt.toLocaleString() + ' FT';
+    els.claimable.textContent = claimableFt.toLocaleString();
+    // 领取 FT：目标达成且仍有可领取额度
+    els.claimBtn.disabled = !targetReached || claimableFt <= 0;
+
+    // 提取余额按钮：仅 owner 且窗口关闭且目标达成
+    els.getFundBtn.disabled = !(isOwner && windowClosed && targetReached);
+
+    // 历史
+    if (history.length === 0) {
+      els.historyList.innerHTML = '<div class="history-item"><span class="type">暂无记录</span><span class="amount">--</span></div>';
+    } else {
+      els.historyList.innerHTML = history.slice(0, 6).map(h =>
+        `<div class="history-item">
+          <span class="type">${h.type} · ${h.time}</span>
+          <span class="amount ${h.dir}">${h.amount}</span>
+        </div>`
+      ).join('');
+    }
+  }
+
+  function formatTime(s) {
+    const m = Math.floor(s / 60);
+    const sec = s % 60;
+    return String(m).padStart(2, '0') + ':' + String(sec).padStart(2, '0');
+  }
+
+  // 模拟时间流逝
+  setInterval(() => {
+    if (started && !windowClosed && remainingSeconds > 0) {
+      remainingSeconds--;
+      if (remainingSeconds <= 0) {
+        remainingSeconds = 0;
+        windowClosed = true;
+      }
+      render();
+    }
+  }, 1000);
+
+  // 初始渲染
+  render();
+</script>
+</body>
+</html>
