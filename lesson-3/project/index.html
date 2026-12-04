@@ -144,6 +144,7 @@
     gap: 1rem;
   }
   @media (min-width: 860px) {
+    .panels.two { grid-template-columns: 1fr 1fr; }
     .panels.three { grid-template-columns: 1.1fr 0.9fr 1fr; }
   }
   .panel {
@@ -300,6 +301,7 @@
 
   @media (max-width: 720px) {
     .status-strip { grid-template-columns: 1fr; }
+    .panels.two,
     .panels.three { grid-template-columns: 1fr; }
   }
 </style>
@@ -353,21 +355,16 @@
       </div>
     </div>
 
-    <div class="panels three">
-      <!-- 左：活动管理 / Owner -->
-      <div class="panel">
+    <div class="panels" :class="isOwner ? 'three' : 'two'">
+      <!-- 左：活动管理 — 仅已连接且为合约 Owner 时显示 -->
+      <div class="panel" v-if="isOwner">
         <div class="panel-head">
           <div class="panel-title">活动管理</div>
-          <span class="badge" :class="isOwner ? 'owner' : 'participant'">
-            {{ isOwner ? '部署者 Owner' : '参与者' }}
-          </span>
+          <span class="badge owner">部署者 Owner</span>
         </div>
 
         <div class="alert info" :class="{ show: !activityStarted }">
           部署后活动默认未开启。Owner 设定时长并点击「开启活动」后开始计时。
-        </div>
-        <div class="alert warn" :class="{ show: activityStarted && !isOwner }">
-          活动已由 Owner 开启，参与者可在窗口内募资 / 退款。
         </div>
 
         <div class="field">
