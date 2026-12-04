@@ -103,7 +103,7 @@ await fundMe.fund({ value: ethers.parseEther("0.05") });
 | 进行中 | 可以 | 可以 | 不可以 | 不可以 |
 | 已结束 | 不可以 | 不可以 | 可以 | 提取成功后可以 |
 
-- 最低参与额：合约侧约 **100 USD**（Chainlink 换算），不是前端写死的 0.1 ETH
+- 最低参与额：合约里 100 USD 校验已注释掉
 - FT `mint`：**1 ETH = 1000 FT**（`FT_wei = ETH_wei * 1000`）
 
 ## 常见问题

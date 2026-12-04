@@ -79,7 +79,8 @@ contract FundMe {
     }
 
     function fund() external payable onlyDuringWindow {
-        require(convertEthToUsd(msg.value) >= MINIMUM_VALUE, "Send more ETH");
+        // 单笔最低 100 USD 校验先注释掉
+        // require(convertEthToUsd(msg.value) >= MINIMUM_VALUE, "Send more ETH");
         fundersToAmountMap[msg.sender] += msg.value;
     }
 
