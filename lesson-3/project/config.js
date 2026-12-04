@@ -6,10 +6,8 @@
  * 你在 Remix 部署成功后，只需要改本文件里的「地址」。
  * ABI 一般不用改（除非你改了合约函数名 / 参数）。
  *
- * 重要：为了让前端能读「剩余时间」，请在 Remix 里把 FundMe 的这两个变量改成 public：
- *   uint256 public deploymentTimestamp;
- *   uint256 public lockTime;
- * 改成 public 后，Solidity 会自动生成同名 getter，ABI 里已包含它们。
+ * FundMe 构造函数无参数。Owner 之后调用 startActivity(秒数) 开启活动。
+ * deploymentTimestamp / lockTime 已是 public，前端可直接读取。
  */
 
 window.APP_CONFIG = {
@@ -22,9 +20,9 @@ window.APP_CONFIG = {
 
   // ---------- 合约地址（Remix 部署后粘贴到这里）----------
   // 例：FUNDME_ADDRESS: "0x1234abcd...."
-  FUNDME_ADDRESS: "",
+  FUNDME_ADDRESS: "0xBE63463A26C171a81e9449C0C64C96DD4c79e889",
   // FundTokenERC20 部署时构造函数要传入 FundMe 地址
-  FT_ADDRESS: "",
+  FT_ADDRESS: "0xd9145CCE52D386f254917e481eB44e9943F39138",
 
   /**
    * FundMe ABI（根据 lesson-3/FundMe3.sol 整理）
@@ -55,7 +53,7 @@ window.APP_CONFIG = {
       inputs: [{ name: "", type: "address" }],
       outputs: [{ name: "", type: "uint256" }],
     },
-    // 读：部署时间（秒）—— 变量需改成 public
+    // 读：活动开始时间（秒）；0 表示未开启
     {
       type: "function",
       name: "deploymentTimestamp",
@@ -63,7 +61,7 @@ window.APP_CONFIG = {
       inputs: [],
       outputs: [{ name: "", type: "uint256" }],
     },
-    // 读：锁定期时长（秒）—— 变量需改成 public
+    // 读：活动持续时长（秒）
     {
       type: "function",
       name: "lockTime",
@@ -78,6 +76,14 @@ window.APP_CONFIG = {
       stateMutability: "view",
       inputs: [],
       outputs: [{ name: "", type: "uint256" }],
+    },
+    // 写：Owner 开启活动（传入持续秒数）
+    {
+      type: "function",
+      name: "startActivity",
+      stateMutability: "nonpayable",
+      inputs: [{ name: "_lockTime", type: "uint256" }],
+      outputs: [],
     },
     // 写：活动期间募资，需附带 msg.value（ETH）
     {
@@ -115,7 +121,7 @@ window.APP_CONFIG = {
 
   /**
    * FundTokenERC20 ABI（根据 lesson-3/FundTokenERC20.sol 整理）
-   * mint 的 amount 单位与 fundersToAmountMap 相同（wei），链上是 1:1 铸造。
+   * mint 参数是 FT 数量（wei）；兑换比例 1 ETH = 1000 FT，即 FT_wei = ETH_wei * 1000。
    */
   FT_ABI: [
     {

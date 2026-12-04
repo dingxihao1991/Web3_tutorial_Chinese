@@ -1,6 +1,6 @@
 /**
  * ============================================================
- * FundMe DApp — Vue3 + MetaMask + ethers.js
+ * FundMe DApp — Vue3 组合式 API (setup) + MetaMask + ethers.js
  * ============================================================
  *
  * 阅读顺序建议：
@@ -8,315 +8,333 @@
  *  2. getContracts / refreshStatus      —— 怎么读合约
  *  3. doFund / doRefund / doGetFund / doMintFt —— 怎么发交易
  *
- * MetaMask 会向页面注入 window.ethereum
- * ethers.js 用它创建 BrowserProvider，再拿到 Signer 发交易
+ * 写法说明：
+ *  - 使用 createApp({ setup() { ... } })，无构建工具也能跑 CDN Vue3
+ *  - 状态用 ref，派生数据用 computed，生命周期用 onMounted / onBeforeUnmount
+ *  - setup 里读写 ref 要加 .value；return 给模板后模板里不用写 .value
  */
 
-const { createApp } = Vue;
+const { createApp, ref, computed, onMounted, onBeforeUnmount } = Vue;
 
 createApp({
-  data() {
-    return {
-      // ----- 钱包状态 -----
-      connected: false,
-      account: "",           // 当前 MetaMask 账户，完整地址
-      ownerAddress: "",      // 合约 owner
-      isOwner: false,
+  setup() {
+    // ----- 钱包状态 -----
+    const connected = ref(false);
+    const account = ref("");
+    const ownerAddress = ref("");
+    const isOwner = ref(false);
 
-      // ----- 链上读出来的活动状态 -----
-      deploymentTimestamp: 0, // 秒
-      lockTime: 0,            // 秒
-      windowOpen: false,      // 是否仍在活动窗口内
-      getFundSuccess: false,
-      contractBalanceWei: 0n, // bigint，合约 ETH 余额（wei）
-      myFundWei: 0n,          // 我的 fundersToAmountMap
-      walletBalanceWei: 0n,
-      ftBalanceWei: 0n,
-      nowSec: Math.floor(Date.now() / 1000),
+    // ----- 链上活动状态 -----
+    const deploymentTimestamp = ref(0); // 秒；0 = 未开启
+    const lockTime = ref(0);
+    const windowOpen = ref(false);
+    const getFundSuccess = ref(false);
+    const contractBalanceWei = ref(0n);
+    const myFundWei = ref(0n);
+    const walletBalanceWei = ref(0n);
+    const ftBalanceWei = ref(0n);
+    const nowSec = ref(Math.floor(Date.now() / 1000));
 
-      // ----- 表单 / UI -----
-      fundAmount: "",
-      busy: false,
-      busyAction: "",
-      errorMsg: "",
-      txStatus: "",
-      history: [],
+    // ----- 表单 / UI -----
+    const lockTimeInput = ref("120");
+    const fundAmount = ref("");
+    const busy = ref(false);
+    const busyAction = ref("");
+    const errorMsg = ref("");
+    const txStatus = ref("");
+    const history = ref([]);
 
-      // 倒计时定时器 id
-      _timer: null,
-    };
-  },
+    // 倒计时定时器、选定的钱包 provider
+    let timerId = null;
+    const ethProvider = ref(null);
 
-  computed: {
-    // config.js 是否填了 FundMe 地址
-    configReady() {
+    // =========================================================
+    // computed（模板里用到的派生状态）
+    // =========================================================
+    const configReady = computed(() => {
       const addr = window.APP_CONFIG && window.APP_CONFIG.FUNDME_ADDRESS;
       return !!(addr && addr.startsWith("0x") && addr.length === 42);
-    },
-    ftConfigured() {
+    });
+
+    const ftConfigured = computed(() => {
       const addr = window.APP_CONFIG && window.APP_CONFIG.FT_ADDRESS;
       return !!(addr && addr.startsWith("0x") && addr.length === 42);
-    },
-    walletLabel() {
-      if (!this.connected) return "连接钱包";
-      return this.shortAddr(this.account);
-    },
-    statusText() {
-      if (!this.configReady || !this.deploymentTimestamp) return "未连接/未配置";
-      return this.windowOpen ? "进行中" : "已结束";
-    },
-    statusClass() {
-      if (!this.deploymentTimestamp) return "";
-      return this.windowOpen ? "success" : "warn";
-    },
-    // 活动结束时间戳（秒）
-    endTimestamp() {
-      return Number(this.deploymentTimestamp) + Number(this.lockTime);
-    },
-    remainingSeconds() {
-      if (!this.deploymentTimestamp) return 0;
-      return Math.max(0, this.endTimestamp - this.nowSec);
-    },
-    remainingText() {
-      if (!this.deploymentTimestamp) return "--";
-      if (!this.windowOpen) return "00:00";
-      return this.formatTime(this.remainingSeconds);
-    },
-    lockTimeText() {
-      if (!this.lockTime) return "--";
-      return this.lockTime + " 秒";
-    },
-    startTimeText() {
-      if (!this.deploymentTimestamp) return "--";
-      return new Date(Number(this.deploymentTimestamp) * 1000).toLocaleString();
-    },
-    contractBalanceEth() {
-      return this.formatEth(this.contractBalanceWei);
-    },
-    walletEth() {
-      return this.formatEth(this.walletBalanceWei);
-    },
-    myFundEth() {
-      return this.formatEth(this.myFundWei);
-    },
-    // 链上 mint 按 wei 1:1，可领取数量用 ether 单位展示
-    claimableFt() {
-      return this.formatEth(this.myFundWei);
-    },
-    myFt() {
-      return this.formatEth(this.ftBalanceWei);
-    },
+    });
 
-    // ----- 按钮可用性（对齐需求说明书）-----
-    canFund() {
-      return this.connected && this.configReady && this.windowOpen && !this.busy;
-    },
-    canRefund() {
-      // 活动期间可退，结束后不可退；还要自己有募资额度
-      return (
-        this.connected &&
-        this.configReady &&
-        this.windowOpen &&
-        this.myFundWei > 0n &&
-        !this.busy
-      );
-    },
-    canGetFund() {
-      // 仅 Owner + 窗口已关闭 + 合约还有余额
-      return (
-        this.connected &&
-        this.configReady &&
-        this.isOwner &&
-        !this.windowOpen &&
-        this.contractBalanceWei > 0n &&
-        !this.busy
-      );
-    },
-    canMintFt() {
-      // Owner 已 getFund 成功，且还有募资额度，且配置了 FT 地址
-      return (
-        this.connected &&
-        this.ftConfigured &&
-        this.getFundSuccess &&
-        this.myFundWei > 0n &&
-        !this.busy
-      );
-    },
-    refundHintShow() {
-      return true;
-    },
-    refundHint() {
-      if (!this.connected) return "请先连接钱包";
-      if (!this.windowOpen) return "活动已结束，不能退款";
-      if (this.myFundWei <= 0n) return "活动进行中，但您暂无募资额度";
+    const walletLabel = computed(() => {
+      if (!connected.value) return "连接钱包";
+      return shortAddr(account.value);
+    });
+
+    const activityStarted = computed(() => Number(deploymentTimestamp.value) > 0);
+
+    const statusText = computed(() => {
+      if (!configReady.value) return "未配置地址";
+      if (!connected.value) return "未连接钱包";
+      if (!activityStarted.value) return "未开启";
+      return windowOpen.value ? "进行中" : "已结束";
+    });
+
+    const statusClass = computed(() => {
+      if (!activityStarted.value) return "";
+      return windowOpen.value ? "success" : "warn";
+    });
+
+    const endTimestamp = computed(
+      () => Number(deploymentTimestamp.value) + Number(lockTime.value)
+    );
+
+    const remainingSeconds = computed(() => {
+      if (!activityStarted.value) return 0;
+      return Math.max(0, endTimestamp.value - nowSec.value);
+    });
+
+    const remainingText = computed(() => {
+      if (!activityStarted.value) return "--";
+      if (!windowOpen.value) return "00:00";
+      return formatTime(remainingSeconds.value);
+    });
+
+    const lockTimeText = computed(() => {
+      if (!activityStarted.value) return "--";
+      return lockTime.value + " 秒";
+    });
+
+    const startTimeText = computed(() => {
+      if (!activityStarted.value) return "--";
+      return new Date(Number(deploymentTimestamp.value) * 1000).toLocaleString();
+    });
+
+    const startBtnText = computed(() => {
+      if (busyAction.value === "start") return "交易确认中…";
+      if (activityStarted.value) return "活动已开启";
+      return "开启活动";
+    });
+
+    const contractBalanceEth = computed(() => formatEth(contractBalanceWei.value));
+    const walletEth = computed(() => formatEth(walletBalanceWei.value));
+    const myFundEth = computed(() => formatEth(myFundWei.value));
+    // 1 ETH = 1000 FT
+    const claimableFt = computed(() => formatEth(myFundWei.value * 1000n));
+    const myFt = computed(() => formatEth(ftBalanceWei.value));
+
+    const canStartActivity = computed(
+      () =>
+        connected.value &&
+        configReady.value &&
+        isOwner.value &&
+        !activityStarted.value &&
+        !busy.value
+    );
+
+    const canFund = computed(
+      () =>
+        connected.value &&
+        configReady.value &&
+        activityStarted.value &&
+        windowOpen.value &&
+        !busy.value
+    );
+
+    const canRefund = computed(
+      () =>
+        connected.value &&
+        configReady.value &&
+        activityStarted.value &&
+        windowOpen.value &&
+        myFundWei.value > 0n &&
+        !busy.value
+    );
+
+    const canGetFund = computed(
+      () =>
+        connected.value &&
+        configReady.value &&
+        isOwner.value &&
+        activityStarted.value &&
+        !windowOpen.value &&
+        contractBalanceWei.value > 0n &&
+        !busy.value
+    );
+
+    const canMintFt = computed(
+      () =>
+        connected.value &&
+        ftConfigured.value &&
+        getFundSuccess.value &&
+        myFundWei.value > 0n &&
+        !busy.value
+    );
+
+    const refundHintShow = computed(() => true);
+
+    const refundHint = computed(() => {
+      if (!connected.value) return "请先连接钱包";
+      if (!activityStarted.value) return "活动尚未开启，不能退款";
+      if (!windowOpen.value) return "活动已结束，不能退款";
+      if (myFundWei.value <= 0n) return "活动进行中，但您暂无募资额度";
       return "活动进行中，可退款";
-    },
-  },
+    });
 
-  // 页面加载后：若 MetaMask 已授权过，可尝试静默恢复；并启动每秒刷新倒计时
-  async mounted() {
-    this._timer = setInterval(() => {
-      this.nowSec = Math.floor(Date.now() / 1000);
-      // 倒计时跨过结束点时，自动再读一次链上状态
-      if (this.deploymentTimestamp && this.windowOpen && this.remainingSeconds === 0) {
-        this.refreshStatus();
-      }
-    }, 1000);
-
-    if (window.ethereum) {
-      // 监听用户在 MetaMask 里切换账户
-      window.ethereum.on("accountsChanged", (accounts) => {
-        if (!accounts || accounts.length === 0) {
-          this.resetWallet();
-        } else {
-          this.account = accounts[0];
-          this.connected = true;
-          this.refreshStatus();
-        }
-      });
-      // 监听用户切换链；切链后建议整页刷新最稳妥
-      window.ethereum.on("chainChanged", () => {
-        window.location.reload();
-      });
-    }
-  },
-
-  beforeUnmount() {
-    if (this._timer) clearInterval(this._timer);
-  },
-
-  methods: {
     // =========================================================
     // 工具函数
     // =========================================================
-    shortAddr(addr) {
+
+    /**
+     * 多钱包并存时优先挑 MetaMask，避免 OKX 劫持 window.ethereum
+     * 导致 evmAsk.js Unexpected error
+     */
+    function pickWalletProvider() {
+      const eth = window.ethereum;
+      if (!eth) return null;
+
+      if (Array.isArray(eth.providers) && eth.providers.length > 0) {
+        const metamask = eth.providers.find(
+          (p) => p && p.isMetaMask && !p.isOkxWallet && !p.isOkxUIWallet
+        );
+        if (metamask) {
+          ethProvider.value = metamask;
+          return metamask;
+        }
+        ethProvider.value = eth.providers[0];
+        return ethProvider.value;
+      }
+
+      ethProvider.value = eth;
+      return eth;
+    }
+
+    function getWalletProvider() {
+      return ethProvider.value || pickWalletProvider();
+    }
+
+    function shortAddr(addr) {
       if (!addr) return "--";
       return addr.slice(0, 6) + "..." + addr.slice(-4);
-    },
+    }
 
-    formatEth(wei) {
+    function formatEth(wei) {
       try {
-        // ethers.formatEther 把 wei(bigint/string) 转成 "1.0" 这种 ETH 字符串
         return Number(ethers.formatEther(wei || 0n)).toFixed(4);
       } catch (e) {
         return "0.0000";
       }
-    },
+    }
 
-    formatTime(s) {
+    function formatTime(s) {
       const m = Math.floor(s / 60);
       const sec = s % 60;
       return String(m).padStart(2, "0") + ":" + String(sec).padStart(2, "0");
-    },
+    }
 
-    addHistory(type, amount, dir) {
-      this.history.unshift({
+    function addHistory(type, amount, dir) {
+      history.value.unshift({
         type,
         amount,
         dir,
         time: new Date().toLocaleTimeString(),
       });
-      if (this.history.length > 8) this.history.pop();
-    },
+      if (history.value.length > 8) history.value.pop();
+    }
 
-    /**
-     * 把 ethers / MetaMask 抛出的错误转成可读中文
-     * - 用户点拒绝：code 4001
-     * - 合约 require 失败：shortMessage / reason
-     */
-    friendlyError(e) {
+    function friendlyError(e) {
       if (!e) return "未知错误";
       if (e.code === 4001 || e.code === "ACTION_REJECTED") {
         return "你在 MetaMask 里拒绝了请求";
       }
-      if (e.shortMessage) return e.shortMessage;
-      if (e.reason) return e.reason;
-      if (e.message) return e.message;
-      return String(e);
-    },
+      const raw = e.shortMessage || e.reason || e.message || String(e);
+      if (/Unexpected error/i.test(raw) || /evmAsk/i.test(String(e.stack || ""))) {
+        return (
+          "钱包扩展冲突（常见于同时安装了 OKX/其它钱包）。" +
+          "请在浏览器扩展里先禁用 OKX 等，只保留 MetaMask，刷新页面后再连接。"
+        );
+      }
+      return raw;
+    }
 
-    resetWallet() {
-      this.connected = false;
-      this.account = "";
-      this.isOwner = false;
-      this.ownerAddress = "";
-      this.walletBalanceWei = 0n;
-      this.myFundWei = 0n;
-      this.ftBalanceWei = 0n;
-    },
+    function resetWallet() {
+      connected.value = false;
+      account.value = "";
+      isOwner.value = false;
+      ownerAddress.value = "";
+      walletBalanceWei.value = 0n;
+      myFundWei.value = 0n;
+      ftBalanceWei.value = 0n;
+    }
 
     // =========================================================
     // 1. 连接钱包 + 切换 Sepolia
     // =========================================================
 
-    /**
-     * 点击「连接钱包」时调用
-     * MetaMask 会弹出授权窗口，允许网站读取账户地址
-     */
-    async connectWallet() {
-      this.errorMsg = "";
-      this.txStatus = "";
+    async function connectWallet() {
+      errorMsg.value = "";
+      txStatus.value = "";
 
-      // 1) 检测有没有安装 MetaMask（或其它兼容钱包）
-      if (!window.ethereum) {
-        this.errorMsg = "未检测到 MetaMask，请先安装浏览器扩展后再试";
+      if (location.protocol === "file:") {
+        const tip =
+          "请不要直接双击打开 HTML。请在 project 目录运行：python -m http.server 8080 ，然后用浏览器打开 http://localhost:8080";
+        errorMsg.value = tip;
+        alert(tip);
         return;
       }
-      if (!this.configReady) {
-        this.errorMsg = "请先在 config.js 填写 FUNDME_ADDRESS";
+
+      const wallet = pickWalletProvider();
+      if (!wallet) {
+        const tip =
+          "未检测到钱包扩展。请用已安装 MetaMask 的 Chrome/Edge 打开本页，并刷新后再点连接。";
+        errorMsg.value = tip;
+        alert(tip);
+        return;
+      }
+      if (!configReady.value) {
+        errorMsg.value = "请先在 config.js 填写 FUNDME_ADDRESS";
+        alert(errorMsg.value);
         return;
       }
 
       try {
-        this.txStatus = "正在请求连接 MetaMask…";
+        txStatus.value =
+          "正在请求连接钱包…（若装了多个钱包，代码会优先走 MetaMask；请看右上角弹窗）";
 
-        // 2) 请求账户授权。会弹出 MetaMask「连接」弹窗
-        //    返回值是地址数组，例如 ["0xabc..."]
-        const accounts = await window.ethereum.request({
+        // eth_requestAccounts：弹出授权框，返回地址数组
+        const accounts = await wallet.request({
           method: "eth_requestAccounts",
         });
         if (!accounts || accounts.length === 0) {
           throw new Error("未获取到账户");
         }
 
-        // 3) 确保当前网络是 Sepolia，否则引导切换/添加
-        await this.ensureSepolia();
+        await ensureSepolia();
 
-        this.account = accounts[0];
-        this.connected = true;
-        this.txStatus = "钱包已连接：" + this.shortAddr(this.account);
+        account.value = accounts[0];
+        connected.value = true;
+        txStatus.value = "钱包已连接：" + shortAddr(account.value);
 
-        // 4) 读一遍链上状态，刷新 UI
-        await this.refreshStatus();
+        await refreshStatus();
       } catch (e) {
-        this.errorMsg = this.friendlyError(e);
-        this.txStatus = "连接失败";
+        errorMsg.value = friendlyError(e);
+        txStatus.value = "连接失败";
+        alert("连接失败：" + errorMsg.value);
       }
-    },
+    }
 
-    /**
-     * 若当前不是 Sepolia，调用钱包切换；
-     * 若钱包里还没有这条链，则添加 Sepolia 网络配置
-     */
-    async ensureSepolia() {
+    async function ensureSepolia() {
       const cfg = window.APP_CONFIG;
-      const current = await window.ethereum.request({ method: "eth_chainId" });
+      const wallet = getWalletProvider();
+      const current = await wallet.request({ method: "eth_chainId" });
 
-      if (current === cfg.SEPOLIA_CHAIN_ID_HEX) {
-        return; // 已经在 Sepolia，什么都不用做
-      }
+      if (current === cfg.SEPOLIA_CHAIN_ID_HEX) return;
 
-      this.txStatus = "正在切换到 Sepolia…";
+      txStatus.value = "正在切换到 Sepolia…";
       try {
-        // 让 MetaMask 弹出「切换网络」
-        await window.ethereum.request({
+        await wallet.request({
           method: "wallet_switchEthereumChain",
           params: [{ chainId: cfg.SEPOLIA_CHAIN_ID_HEX }],
         });
       } catch (switchError) {
-        // 4902 = 钱包里还没有这条链，需要先添加
+        // 4902 = 钱包里还没有 Sepolia，先添加
         if (switchError.code === 4902) {
-          await window.ethereum.request({
+          await wallet.request({
             method: "wallet_addEthereumChain",
             params: [
               {
@@ -332,234 +350,351 @@ createApp({
           throw switchError;
         }
       }
-    },
+    }
 
     // =========================================================
     // 2. 创建合约实例 + 读取状态
     // =========================================================
 
-    /**
-     * 每次发交易 / 读数据前，用当前钱包创建 provider、signer、合约对象
-     *
-     * BrowserProvider：包一层 window.ethereum，用来读链、发 RPC
-     * Signer：代表「当前账户」，签名并发交易时必须用它
-     * Contract：把地址 + ABI + signer/provider 绑在一起，就能直接 fundMe.fund()
-     */
-    async getContracts() {
+    async function getContracts() {
       const cfg = window.APP_CONFIG;
+      const wallet = getWalletProvider();
+      if (!wallet) throw new Error("钱包未连接");
 
-      // 只读 / 发交易都从 MetaMask 走
-      const provider = new ethers.BrowserProvider(window.ethereum);
-      // getSigner() 对应当前授权账户
+      const provider = new ethers.BrowserProvider(wallet);
       const signer = await provider.getSigner();
-
-      // 读操作用 provider 或 signer 都行；写操作必须用带 signer 的 Contract
       const fundMe = new ethers.Contract(cfg.FUNDME_ADDRESS, cfg.FUNDME_ABI, signer);
 
       let ft = null;
-      if (this.ftConfigured) {
+      if (ftConfigured.value) {
         ft = new ethers.Contract(cfg.FT_ADDRESS, cfg.FT_ABI, signer);
       }
 
       return { provider, signer, fundMe, ft };
-    },
+    }
 
-    /**
-     * 从链上刷新页面展示的所有数据
-     * 对应 Solidity：
-     *   owner() / deploymentTimestamp() / lockTime()
-     *   fundersToAmountMap(addr) / getFundSuccess()
-     *   balanceOf(addr)（FT）
-     *   以及 provider.getBalance(合约地址)
-     */
-    async refreshStatus() {
-      if (!this.connected || !this.configReady) return;
+    async function refreshStatus() {
+      if (!connected.value || !configReady.value) return;
 
       try {
         const cfg = window.APP_CONFIG;
-        const { provider, fundMe, ft } = await this.getContracts();
+        const { provider, fundMe, ft } = await getContracts();
 
-        // ---- 读 FundMe 基本信息 ----
-        // 注意：deploymentTimestamp / lockTime 必须在合约里是 public，否则这里会报错
         const [owner, deployedAt, lock, success, myFund] = await Promise.all([
           fundMe.owner(),
           fundMe.deploymentTimestamp(),
           fundMe.lockTime(),
           fundMe.getFundSuccess(),
-          fundMe.fundersToAmountMap(this.account),
+          fundMe.fundersToAmountMap(account.value),
         ]);
 
-        this.ownerAddress = owner;
-        this.isOwner = owner.toLowerCase() === this.account.toLowerCase();
-        this.deploymentTimestamp = Number(deployedAt);
-        this.lockTime = Number(lock);
-        this.getFundSuccess = success;
-        this.myFundWei = myFund; // bigint
+        ownerAddress.value = owner;
+        isOwner.value = owner.toLowerCase() === account.value.toLowerCase();
+        deploymentTimestamp.value = Number(deployedAt);
+        lockTime.value = Number(lock);
+        getFundSuccess.value = success;
+        myFundWei.value = myFund;
 
-        this.nowSec = Math.floor(Date.now() / 1000);
-        this.windowOpen = this.nowSec < this.endTimestamp;
+        nowSec.value = Math.floor(Date.now() / 1000);
+        windowOpen.value =
+          activityStarted.value && nowSec.value < endTimestamp.value;
 
-        // ---- 读 ETH 余额 ----
-        this.contractBalanceWei = await provider.getBalance(cfg.FUNDME_ADDRESS);
-        this.walletBalanceWei = await provider.getBalance(this.account);
+        contractBalanceWei.value = await provider.getBalance(cfg.FUNDME_ADDRESS);
+        walletBalanceWei.value = await provider.getBalance(account.value);
 
-        // ---- 读 FT 余额（若配置了地址）----
+        // FT 单独读：地址填错或未部署时，不要让整个页面状态读取失败
         if (ft) {
-          this.ftBalanceWei = await ft.balanceOf(this.account);
+          try {
+            const code = await provider.getCode(cfg.FT_ADDRESS);
+            if (!code || code === "0x") {
+              ftBalanceWei.value = 0n;
+              errorMsg.value =
+                "FT_ADDRESS 在链上没有合约代码，请重新部署 FundTokenERC20 并更新 config.js";
+            } else {
+              ftBalanceWei.value = await ft.balanceOf(account.value);
+              errorMsg.value = "";
+            }
+          } catch (ftErr) {
+            ftBalanceWei.value = 0n;
+            errorMsg.value = "读取 FT 失败：" + friendlyError(ftErr);
+          }
         } else {
-          this.ftBalanceWei = 0n;
+          ftBalanceWei.value = 0n;
+          errorMsg.value = "";
         }
-
-        this.errorMsg = "";
       } catch (e) {
-        this.errorMsg =
-          "读取合约失败：" +
-          this.friendlyError(e) +
-          "。请确认地址正确，且 Remix 合约已把 deploymentTimestamp、lockTime 设为 public。";
+        errorMsg.value =
+          "读取 FundMe 失败：" +
+          friendlyError(e) +
+          "。请确认 FUNDME_ADDRESS 是最新部署的地址。";
       }
-    },
+    }
 
     // =========================================================
-    // 3. 写操作：募资 / 退款 / 提取 / 领取 FT
+    // 3. 写操作
     // =========================================================
 
-    /**
-     * 参与募资 —— 调用 Solidity: fund() payable
-     * 关键点：要把 ETH 作为交易的 value 带上
-     */
-    async doFund() {
-      this.errorMsg = "";
-      const eth = parseFloat(this.fundAmount);
-      if (!eth || eth <= 0) {
-        this.errorMsg = "请输入有效的 ETH 数量";
+    async function doStartActivity() {
+      errorMsg.value = "";
+      const seconds = parseInt(lockTimeInput.value, 10);
+      if (!seconds || seconds <= 0) {
+        errorMsg.value = "请输入有效的活动时长（秒）";
         return;
       }
 
-      this.busy = true;
-      this.busyAction = "fund";
-      this.txStatus = "请在 MetaMask 确认募资交易…";
+      busy.value = true;
+      busyAction.value = "start";
+      txStatus.value = "请在 MetaMask 确认「开启活动」…";
 
       try {
-        const { fundMe } = await this.getContracts();
+        const { fundMe } = await getContracts();
+        const tx = await fundMe.startActivity(seconds);
+        txStatus.value = "已提交，等待上链： " + tx.hash;
+        await tx.wait();
 
-        // parseEther("0.05") => 50000000000000000n（wei）
-        const valueWei = ethers.parseEther(String(this.fundAmount));
+        addHistory("开启活动", seconds + " 秒", "in");
+        txStatus.value = "活动已开启，持续 " + seconds + " 秒";
+        await refreshStatus();
+      } catch (e) {
+        errorMsg.value = friendlyError(e);
+        txStatus.value = "开启活动失败";
+      } finally {
+        busy.value = false;
+        busyAction.value = "";
+      }
+    }
 
-        // 这里会弹出 MetaMask：显示要发送的 ETH 数量和 gas
+    async function doFund() {
+      errorMsg.value = "";
+      const eth = parseFloat(fundAmount.value);
+      if (!eth || eth <= 0) {
+        errorMsg.value = "请输入有效的 ETH 数量";
+        return;
+      }
+
+      busy.value = true;
+      busyAction.value = "fund";
+      txStatus.value = "请在 MetaMask 确认募资交易…";
+
+      try {
+        const { fundMe } = await getContracts();
+        const valueWei = ethers.parseEther(String(fundAmount.value));
         const tx = await fundMe.fund({ value: valueWei });
 
-        this.txStatus = "已提交，等待上链： " + tx.hash;
-        // wait() 等到交易被打包进区块
+        txStatus.value = "已提交，等待上链： " + tx.hash;
         await tx.wait();
 
-        this.addHistory("募资", "-" + Number(this.fundAmount).toFixed(4) + " ETH", "out");
-        this.fundAmount = "";
-        this.txStatus = "募资成功";
-        await this.refreshStatus();
+        addHistory("募资", "-" + Number(fundAmount.value).toFixed(4) + " ETH", "out");
+        fundAmount.value = "";
+        txStatus.value = "募资成功";
+        await refreshStatus();
       } catch (e) {
-        this.errorMsg = this.friendlyError(e);
-        this.txStatus = "募资失败";
+        errorMsg.value = friendlyError(e);
+        txStatus.value = "募资失败";
       } finally {
-        this.busy = false;
-        this.busyAction = "";
+        busy.value = false;
+        busyAction.value = "";
       }
-    },
+    }
 
-    /**
-     * 申请退款 —— 调用 Solidity: refund()
-     * 仅活动窗口内可成功；结束后合约会 revert "window is closed"
-     */
-    async doRefund() {
-      this.errorMsg = "";
-      this.busy = true;
-      this.busyAction = "refund";
-      this.txStatus = "请在 MetaMask 确认退款交易…";
+    async function doRefund() {
+      errorMsg.value = "";
+      busy.value = true;
+      busyAction.value = "refund";
+      txStatus.value = "请在 MetaMask 确认退款交易…";
 
       try {
-        const amountEth = this.formatEth(this.myFundWei);
-        const { fundMe } = await this.getContracts();
+        const amountEth = formatEth(myFundWei.value);
+        const { fundMe } = await getContracts();
         const tx = await fundMe.refund();
-        this.txStatus = "已提交，等待上链： " + tx.hash;
+        txStatus.value = "已提交，等待上链： " + tx.hash;
         await tx.wait();
 
-        this.addHistory("退款", "+" + amountEth + " ETH", "in");
-        this.txStatus = "退款成功";
-        await this.refreshStatus();
+        addHistory("退款", "+" + amountEth + " ETH", "in");
+        txStatus.value = "退款成功";
+        await refreshStatus();
       } catch (e) {
-        this.errorMsg = this.friendlyError(e);
-        this.txStatus = "退款失败";
+        errorMsg.value = friendlyError(e);
+        txStatus.value = "退款失败";
       } finally {
-        this.busy = false;
-        this.busyAction = "";
+        busy.value = false;
+        busyAction.value = "";
       }
-    },
+    }
 
-    /**
-     * Owner 提取合约余额 —— 调用 Solidity: getFund()
-     * 成功后 getFundSuccess 变为 true，参与者才能 mint FT
-     */
-    async doGetFund() {
-      this.errorMsg = "";
-      this.busy = true;
-      this.busyAction = "getFund";
-      this.txStatus = "请在 MetaMask 确认提取交易…";
+    async function doGetFund() {
+      errorMsg.value = "";
+      busy.value = true;
+      busyAction.value = "getFund";
+      txStatus.value = "请在 MetaMask 确认提取交易…";
 
       try {
-        const amountEth = this.formatEth(this.contractBalanceWei);
-        const { fundMe } = await this.getContracts();
+        const amountEth = formatEth(contractBalanceWei.value);
+        const { fundMe } = await getContracts();
         const tx = await fundMe.getFund();
-        this.txStatus = "已提交，等待上链： " + tx.hash;
+        txStatus.value = "已提交，等待上链： " + tx.hash;
         await tx.wait();
 
-        this.addHistory("提取余额", "-" + amountEth + " ETH", "out");
-        this.txStatus = "提取成功（getFundSuccess = true）";
-        await this.refreshStatus();
+        addHistory("提取余额", "-" + amountEth + " ETH", "out");
+        txStatus.value = "提取成功（getFundSuccess = true）";
+        await refreshStatus();
       } catch (e) {
-        this.errorMsg = this.friendlyError(e);
-        this.txStatus = "提取失败";
+        errorMsg.value = friendlyError(e);
+        txStatus.value = "提取失败";
       } finally {
-        this.busy = false;
-        this.busyAction = "";
+        busy.value = false;
+        busyAction.value = "";
       }
-    },
+    }
 
-    /**
-     * 领取 FT —— 调用 Solidity: mint(amountToMint)
-     * amount 单位与 fundersToAmountMap 相同（wei），合约按 1:1 铸造后扣减额度
-     * 这里默认「一键领取全部可领额度」
-     */
-    async doMintFt() {
-      this.errorMsg = "";
-      if (!this.ftConfigured) {
-        this.errorMsg = "请先在 config.js 填写 FT_ADDRESS";
+    async function doMintFt() {
+      errorMsg.value = "";
+      if (!ftConfigured.value) {
+        errorMsg.value = "请先在 config.js 填写 FT_ADDRESS";
         return;
       }
 
-      this.busy = true;
-      this.busyAction = "mint";
-      this.txStatus = "请在 MetaMask 确认领取 FT 交易…";
+      busy.value = true;
+      busyAction.value = "mint";
+      txStatus.value = "请在 MetaMask 确认领取 FT 交易…";
 
       try {
-        const amount = this.myFundWei; // 全部额度
-        if (amount <= 0n) {
-          throw new Error("没有可领取的额度");
-        }
+        const amount = myFundWei.value * 1000n;
+        if (amount <= 0n) throw new Error("没有可领取的额度");
 
-        const { ft } = await this.getContracts();
+        const { ft } = await getContracts();
         const tx = await ft.mint(amount);
-        this.txStatus = "已提交，等待上链： " + tx.hash;
+        txStatus.value = "已提交，等待上链： " + tx.hash;
         await tx.wait();
 
-        this.addHistory("领取 FT", this.formatEth(amount) + " FT", "in");
-        this.txStatus = "领取 FT 成功";
-        await this.refreshStatus();
+        addHistory("领取 FT", formatEth(amount) + " FT", "in");
+        txStatus.value = "领取 FT 成功";
+        await refreshStatus();
       } catch (e) {
-        this.errorMsg = this.friendlyError(e);
-        this.txStatus = "领取失败";
+        errorMsg.value = friendlyError(e);
+        txStatus.value = "领取失败";
       } finally {
-        this.busy = false;
-        this.busyAction = "";
+        busy.value = false;
+        busyAction.value = "";
       }
-    },
+    }
+
+    /**
+     * 刷新后静默恢复连接：
+     * eth_accounts 只读「已经授权过」的账户，不会弹窗。
+     * 若用户从未点过连接，accounts 为空，保持未连接即可。
+     */
+    async function tryAutoConnect() {
+      if (location.protocol === "file:") return;
+      if (!configReady.value) return;
+
+      const wallet = pickWalletProvider();
+      if (!wallet) return;
+
+      try {
+        const accounts = await wallet.request({ method: "eth_accounts" });
+        if (!accounts || accounts.length === 0) return;
+
+        // 已授权过：直接当作已连接，并尽量切到 Sepolia
+        await ensureSepolia();
+        account.value = accounts[0];
+        connected.value = true;
+        txStatus.value = "已自动恢复钱包连接：" + shortAddr(account.value);
+        await refreshStatus();
+      } catch (e) {
+        // 自动恢复失败不打扰用户，仍可手动点「连接钱包」
+        console.warn("自动连接失败", e);
+      }
+    }
+
+    // =========================================================
+    // 生命周期
+    // =========================================================
+    onMounted(() => {
+      timerId = setInterval(() => {
+        nowSec.value = Math.floor(Date.now() / 1000);
+        if (
+          deploymentTimestamp.value &&
+          windowOpen.value &&
+          remainingSeconds.value === 0
+        ) {
+          refreshStatus();
+        }
+      }, 1000);
+
+      const provider = pickWalletProvider();
+      if (provider && provider.on) {
+        provider.on("accountsChanged", (accounts) => {
+          if (!accounts || accounts.length === 0) {
+            resetWallet();
+          } else {
+            account.value = accounts[0];
+            connected.value = true;
+            refreshStatus();
+          }
+        });
+        provider.on("chainChanged", () => {
+          window.location.reload();
+        });
+      }
+
+      // 页面加载后尝试自动连上（需曾经手动授权过）
+      tryAutoConnect();
+    });
+
+    onBeforeUnmount(() => {
+      if (timerId) clearInterval(timerId);
+    });
+
+    // 必须 return，模板里的 {{ }} / @click 才能用到
+    return {
+      // state
+      connected,
+      account,
+      ownerAddress,
+      isOwner,
+      deploymentTimestamp,
+      lockTime,
+      windowOpen,
+      getFundSuccess,
+      lockTimeInput,
+      fundAmount,
+      busy,
+      busyAction,
+      errorMsg,
+      txStatus,
+      history,
+      // computed
+      configReady,
+      ftConfigured,
+      walletLabel,
+      activityStarted,
+      statusText,
+      statusClass,
+      remainingText,
+      lockTimeText,
+      startTimeText,
+      startBtnText,
+      contractBalanceEth,
+      walletEth,
+      myFundEth,
+      claimableFt,
+      myFt,
+      canStartActivity,
+      canFund,
+      canRefund,
+      canGetFund,
+      canMintFt,
+      refundHintShow,
+      refundHint,
+      // methods
+      shortAddr,
+      connectWallet,
+      doStartActivity,
+      doFund,
+      doRefund,
+      doGetFund,
+      doMintFt,
+    };
   },
 }).mount("#app");

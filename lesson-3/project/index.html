@@ -328,11 +328,11 @@
     <section class="hero">
       <h1>Sepolia 募资活动</h1>
       <p>
-        最低约折合 100 USD 参与。活动期间可募资、可退款；活动结束后不可退款，Owner 可提取合约余额；提取成功后参与者可 mint FT。
+        最低约折合 100 USD 参与。Owner 指定时长并开启活动后，窗口内可募资/退款；结束后不可退款，Owner 可提取；提取成功后可 mint FT。
       </p>
     </section>
 
-    <!-- 配置检查提示 -->
+    <!-- 配置 / 错误提示 -->
     <div class="alert warn" :class="{ show: !configReady }">
       请先在 <code>config.js</code> 填入 Remix 部署的 FundMe 合约地址（以及可选的 FT 地址）后刷新页面。
     </div>
@@ -363,12 +363,33 @@
           </span>
         </div>
 
-        <div class="alert info show">
-          链上活动在 Remix 部署 FundMe 时就开始计时（构造函数传入 lockTime 秒）。此处不再「本地开启」。
+        <div class="alert info" :class="{ show: !activityStarted }">
+          部署后活动默认未开启。Owner 设定时长并点击「开启活动」后开始计时。
+        </div>
+        <div class="alert warn" :class="{ show: activityStarted && !isOwner }">
+          活动已由 Owner 开启，参与者可在窗口内募资 / 退款。
         </div>
 
+        <div class="field">
+          <label>设置活动时长（秒）</label>
+          <input
+            type="number"
+            v-model="lockTimeInput"
+            placeholder="例如 120"
+            min="1"
+            :disabled="!canStartActivity || busy"
+          >
+        </div>
         <button
-          class="btn btn-success"
+          class="btn btn-primary"
+          :disabled="!canStartActivity || busy"
+          @click="doStartActivity"
+        >
+          {{ startBtnText }}
+        </button>
+
+        <button
+          class="btn btn-success mt-1"
           :disabled="!canGetFund || busy"
           @click="doGetFund"
         >
@@ -402,7 +423,10 @@
           <span class="badge participant">参与者</span>
         </div>
 
-        <div class="alert info" :class="{ show: !windowOpen && connected }">
+        <div class="alert info" :class="{ show: connected && !activityStarted }">
+          活动尚未开启，无法募资
+        </div>
+        <div class="alert info" :class="{ show: connected && activityStarted && !windowOpen }">
           活动窗口已关闭，无法继续募资
         </div>
         <div class="alert info" :class="{ show: !connected }">
@@ -464,8 +488,8 @@
         <div class="token-card">
           <div class="token-icon">FT</div>
           <div class="token-meta">
-            <div class="name">FundTokenERC20</div>
-            <div class="sub">链上 mint：1 wei 额度 = 1 FT wei</div>
+            <div class="name">FundToken</div>
+            <div class="sub">1 ETH = 1000 FT</div>
           </div>
           <div class="token-amount">
             <div class="num">{{ claimableFt }}</div>

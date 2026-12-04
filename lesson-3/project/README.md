@@ -22,17 +22,11 @@
 
 ### 1. 部署 FundMe
 
-- 合约内容可参考 `../FundMe3.sol`
-- **务必**保证这两个变量是 `public`（前端要读剩余时间）：
-
-```solidity
-uint256 public deploymentTimestamp;
-uint256 public lockTime;
-```
-
-- 构造函数参数 `_lockTime`：活动持续秒数，例如 `300`（5 分钟）
+- 使用本目录 `FundMe3.sol`
+- **构造函数无参数**（不再部署时传入时长）
 - Environment 选 `Injected Provider - MetaMask`，网络选 Sepolia
 - 部署成功后复制合约地址 → 填到 `config.js` 的 `FUNDME_ADDRESS`
+- 之后由 Owner 在前端填写秒数，调用 `startActivity` 开启活动（只能开一次）
 
 ### 2. 部署 FundTokenERC20
 
@@ -76,6 +70,8 @@ python -m http.server 8080
 ```text
 连接 MetaMask（自动切 Sepolia）
         ↓
+Owner：填写时长 → 开启活动（startActivity）
+        ↓
 活动进行中：参与募资 / 申请退款
         ↓
 活动结束后：Owner 点「提取合约余额」
@@ -108,7 +104,7 @@ await fundMe.fund({ value: ethers.parseEther("0.05") });
 | 已结束 | 不可以 | 不可以 | 可以 | 提取成功后可以 |
 
 - 最低参与额：合约侧约 **100 USD**（Chainlink 换算），不是前端写死的 0.1 ETH
-- FT `mint`：额度与 `fundersToAmountMap` **wei 1:1**，页面「可领取」按 ETH 小数位展示
+- FT `mint`：**1 ETH = 1000 FT**（`FT_wei = ETH_wei * 1000`）
 
 ## 常见问题
 

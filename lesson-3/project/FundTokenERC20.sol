@@ -11,20 +11,28 @@ import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import {FundMe} from "./FundMe3.sol";
 
 contract FundTokenERC20 is ERC20 {
+    // 1 ETH（1e18 wei）可兑换 1000 FT（1000e18 wei）=> FT数量 = ETH_wei * 1000
+    uint256 public constant FT_PER_ETH = 1000;
+
     FundMe fundMe;
     constructor(address fundMeAddr) ERC20("FundToken", "FT") {
         fundMe = FundMe(fundMeAddr);
     }
 
+    // amountToMint：要铸造的 FT 数量（含 18 位小数，即 FT_wei）
     function mint(uint256 amountToMint) public {
-        // 检查捐款金额是否足够
-        require(fundMe.fundersToAmountMap(msg.sender) >= amountToMint, "You cannot mint this many tokens");
-        // 检查活动是否结束
+        require(amountToMint > 0, "amount is zero");
+        require(amountToMint % FT_PER_ETH == 0, "amount must be multiple of rate");
+
+        // 换算成需要扣减的募资 ETH 额度（wei）
+        uint256 ethNeeded = amountToMint / FT_PER_ETH;
+        uint256 funded = fundMe.fundersToAmountMap(msg.sender);
+        require(funded >= ethNeeded, "You cannot mint this many tokens");
         require(fundMe.getFundSuccess(), "The fundme is not completed yet");
-        // 铸造通证
+
+        // 先扣额度再铸造，避免重复领取
+        fundMe.setFunderToAmount(msg.sender, funded - ethNeeded);
         _mint(msg.sender, amountToMint);
-        // 更新捐款金额
-        fundMe.setFunderToAmount(msg.sender, fundMe.fundersToAmountMap(msg.sender) - amountToMint);
     }
 
     function claim(uint256 amountToClaim) public {
