@@ -526,17 +526,31 @@ createApp({
       errorMsg.value = "";
       busy.value = true;
       busyAction.value = "getFund";
-      txStatus.value = "请在 MetaMask 确认提取交易…";
 
       try {
         const amountEth = formatEth(contractBalanceWei.value);
         const { fundMe } = await getContracts();
+        const cfg = window.APP_CONFIG;
+
+        // 提取前自动绑定 FT，避免之后 mint 因 erc20Addr 未设置而失败
+        // MetaMask 会弹两次确认：先 setErc20Addr，再 getFund
+        if (ftConfigured.value) {
+          txStatus.value = "请在 MetaMask 确认「绑定 FT 合约」…";
+          const bindTx = await fundMe.setErc20Addr(cfg.FT_ADDRESS);
+          txStatus.value = "绑定已提交，等待上链： " + bindTx.hash;
+          await bindTx.wait();
+          addHistory("绑定 FT", shortAddr(cfg.FT_ADDRESS), "in");
+        }
+
+        txStatus.value = "请在 MetaMask 确认提取交易…";
         const tx = await fundMe.getFund();
         txStatus.value = "已提交，等待上链： " + tx.hash;
         await tx.wait();
 
         addHistory("提取余额", "-" + amountEth + " ETH", "out");
-        txStatus.value = "提取成功（getFundSuccess = true）";
+        txStatus.value = ftConfigured.value
+          ? "提取成功，FT 已绑定，参与者可领取"
+          : "提取成功（getFundSuccess = true）";
         await refreshStatus();
       } catch (e) {
         errorMsg.value = friendlyError(e);
