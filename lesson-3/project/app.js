@@ -44,8 +44,9 @@ createApp({
     const txStatus = ref("");
     const history = ref([]);
 
-    // 倒计时定时器、选定的钱包 provider
+    // 倒计时定时器、链上状态轮询、选定的钱包 provider
     let timerId = null;
+    let pollId = null;
     const ethProvider = ref(null);
 
     // =========================================================
@@ -68,9 +69,9 @@ createApp({
 
     const activityStarted = computed(() => Number(deploymentTimestamp.value) > 0);
 
+    // 活动状态来自链上，不依赖是否连接钱包（方便你把链接发给别人看同一倒计时）
     const statusText = computed(() => {
       if (!configReady.value) return "未配置地址";
-      if (!connected.value) return "未连接钱包";
       if (!activityStarted.value) return "未开启";
       return windowOpen.value ? "进行中" : "已结束";
     });
@@ -356,6 +357,16 @@ createApp({
     // 2. 创建合约实例 + 读取状态
     // =========================================================
 
+    /**
+     * 只读 RPC：不需要 MetaMask。
+     * 别人打开你分享的网址时，靠它拉取 start/lockTime，倒计时才能和你一致。
+     */
+    function getReadProvider() {
+      const cfg = window.APP_CONFIG;
+      // 优先用配置里的 RPC；失败时可在浏览器换公共节点
+      return new ethers.JsonRpcProvider(cfg.SEPOLIA_RPC_URL);
+    }
+
     async function getContracts() {
       const cfg = window.APP_CONFIG;
       const wallet = getWalletProvider();
@@ -373,36 +384,72 @@ createApp({
       return { provider, signer, fundMe, ft };
     }
 
+    /**
+     * 公共状态（任何人打开页面都能看，无需连接钱包）：
+     * 活动是否开启、剩余时间、合约余额、getFundSuccess、owner
+     * 数据来源是链上同一个合约，所以倒计时大家看到的是同一套开始时间 + 时长
+     */
+    async function refreshPublicStatus() {
+      if (!configReady.value) return;
+
+      try {
+        const cfg = window.APP_CONFIG;
+        const provider = getReadProvider();
+        const fundMe = new ethers.Contract(
+          cfg.FUNDME_ADDRESS,
+          cfg.FUNDME_ABI,
+          provider
+        );
+
+        const [owner, deployedAt, lock, success, bal] = await Promise.all([
+          fundMe.owner(),
+          fundMe.deploymentTimestamp(),
+          fundMe.lockTime(),
+          fundMe.getFundSuccess(),
+          provider.getBalance(cfg.FUNDME_ADDRESS),
+        ]);
+
+        ownerAddress.value = owner;
+        deploymentTimestamp.value = Number(deployedAt);
+        lockTime.value = Number(lock);
+        getFundSuccess.value = success;
+        contractBalanceWei.value = bal;
+
+        nowSec.value = Math.floor(Date.now() / 1000);
+        windowOpen.value =
+          activityStarted.value && nowSec.value < endTimestamp.value;
+
+        if (connected.value && account.value) {
+          isOwner.value =
+            owner.toLowerCase() === account.value.toLowerCase();
+        } else {
+          isOwner.value = false;
+        }
+      } catch (e) {
+        console.warn("刷新公共状态失败", e);
+        // 不弹窗打扰访客；配置错误时仍提示
+        if (!connected.value) {
+          errorMsg.value =
+            "读取活动状态失败，请确认 FUNDME_ADDRESS 与网络（Sepolia）正确";
+        }
+      }
+    }
+
+    /**
+     * 完整刷新：公共状态 +（已连接时）个人额度 / 钱包 / FT
+     */
     async function refreshStatus() {
+      await refreshPublicStatus();
       if (!connected.value || !configReady.value) return;
 
       try {
         const cfg = window.APP_CONFIG;
         const { provider, fundMe, ft } = await getContracts();
 
-        const [owner, deployedAt, lock, success, myFund] = await Promise.all([
-          fundMe.owner(),
-          fundMe.deploymentTimestamp(),
-          fundMe.lockTime(),
-          fundMe.getFundSuccess(),
-          fundMe.fundersToAmountMap(account.value),
-        ]);
-
-        ownerAddress.value = owner;
-        isOwner.value = owner.toLowerCase() === account.value.toLowerCase();
-        deploymentTimestamp.value = Number(deployedAt);
-        lockTime.value = Number(lock);
-        getFundSuccess.value = success;
+        const myFund = await fundMe.fundersToAmountMap(account.value);
         myFundWei.value = myFund;
-
-        nowSec.value = Math.floor(Date.now() / 1000);
-        windowOpen.value =
-          activityStarted.value && nowSec.value < endTimestamp.value;
-
-        contractBalanceWei.value = await provider.getBalance(cfg.FUNDME_ADDRESS);
         walletBalanceWei.value = await provider.getBalance(account.value);
 
-        // FT 单独读：地址填错或未部署时，不要让整个页面状态读取失败
         if (ft) {
           try {
             const code = await provider.getCode(cfg.FT_ADDRESS);
@@ -424,9 +471,9 @@ createApp({
         }
       } catch (e) {
         errorMsg.value =
-          "读取 FundMe 失败：" +
+          "读取个人数据失败：" +
           friendlyError(e) +
-          "。请确认 FUNDME_ADDRESS 是最新部署的地址。";
+          "。请确认已连接 Sepolia 且地址正确。";
       }
     }
 
@@ -625,22 +672,32 @@ createApp({
     // 生命周期
     // =========================================================
     onMounted(() => {
+      // 本地每秒刷新倒计时显示（起止时间仍以链上为准）
       timerId = setInterval(() => {
         nowSec.value = Math.floor(Date.now() / 1000);
+        if (activityStarted.value) {
+          windowOpen.value = nowSec.value < endTimestamp.value;
+        }
         if (
           deploymentTimestamp.value &&
           windowOpen.value &&
           remainingSeconds.value === 0
         ) {
-          refreshStatus();
+          refreshPublicStatus();
         }
       }, 1000);
+
+      // 每隔几秒重新读链，别人打开链接后也能很快看到你刚「开启活动」
+      pollId = setInterval(() => {
+        refreshPublicStatus();
+      }, 4000);
 
       const provider = pickWalletProvider();
       if (provider && provider.on) {
         provider.on("accountsChanged", (accounts) => {
           if (!accounts || accounts.length === 0) {
             resetWallet();
+            refreshPublicStatus();
           } else {
             account.value = accounts[0];
             connected.value = true;
@@ -652,12 +709,15 @@ createApp({
         });
       }
 
-      // 页面加载后尝试自动连上（需曾经手动授权过）
+      // 一打开页面就拉公共倒计时（不需要先连钱包）
+      refreshPublicStatus();
+      // 若以前授权过则自动连钱包并拉个人数据
       tryAutoConnect();
     });
 
     onBeforeUnmount(() => {
       if (timerId) clearInterval(timerId);
+      if (pollId) clearInterval(pollId);
     });
 
     // 必须 return，模板里的 {{ }} / @click 才能用到

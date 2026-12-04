@@ -20,9 +20,9 @@ window.APP_CONFIG = {
 
   // ---------- 合约地址（Remix 部署后粘贴到这里）----------
   // 例：FUNDME_ADDRESS: "0x1234abcd...."
-  FUNDME_ADDRESS: "0xBE63463A26C171a81e9449C0C64C96DD4c79e889",
+  FUNDME_ADDRESS: "0x64a4236145fF824A4782b417174dB737D0cd6A6B",
   // FundTokenERC20 部署时构造函数要传入 FundMe 地址
-  FT_ADDRESS: "0x5c4E80B4BeFFE38f3e368426142Aa7e6970A9818",
+  FT_ADDRESS: "0x7861EF2EcFF66eF98Dc73169d07a007feE8C2b50",
 
   /**
    * FundMe ABI（根据 lesson-3/FundMe3.sol 整理）
