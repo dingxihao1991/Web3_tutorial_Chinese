@@ -17,9 +17,13 @@ contract FundTokenERC20 is ERC20 {
     }
 
     function mint(uint256 amountToMint) public {
+        // 检查捐款金额是否足够
         require(fundMe.fundersToAmount(msg.sender) >= amountToMint, "You cannot mint this many tokens");
+        // 检查活动是否结束
         require(fundMe.getFundSuccess(), "The fundme is not completed yet");
+        // 铸造通证
         _mint(msg.sender, amountToMint);
+        // 更新捐款金额
         fundMe.setFunderToAmount(msg.sender, fundMe.fundersToAmount(msg.sender) - amountToMint);
     }
 

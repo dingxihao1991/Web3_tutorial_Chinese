@@ -51,11 +51,13 @@ contract FundMe {
         _;
     }
 
+    // 设置投资人捐款金额，只有 ERC20 代币地址可以调用
     function setFunderToAmount(address funder, uint256 amountToUpdate) external {
         require(msg.sender == erc20Addr, "you do not have permission to call this funtion");
         fundersToAmount[funder] = amountToUpdate;
     }
 
+    // 设置 ERC20 代币地址，只有 owner 可以调用
     function setErc20Addr(address _erc20Addr) public onlyOwner {
         erc20Addr = _erc20Addr;
     }
