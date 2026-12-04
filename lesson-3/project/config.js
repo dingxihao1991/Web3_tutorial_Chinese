@@ -50,7 +50,7 @@ window.APP_CONFIG = {
     // 读：某地址累计募资的 ETH（单位 wei）
     {
       type: "function",
-      name: "fundersToAmount",
+      name: "fundersToAmountMap",
       stateMutability: "view",
       inputs: [{ name: "", type: "address" }],
       outputs: [{ name: "", type: "uint256" }],
@@ -115,7 +115,7 @@ window.APP_CONFIG = {
 
   /**
    * FundTokenERC20 ABI（根据 lesson-3/FundTokenERC20.sol 整理）
-   * mint 的 amount 单位与 fundersToAmount 相同（wei），链上是 1:1 铸造。
+   * mint 的 amount 单位与 fundersToAmountMap 相同（wei），链上是 1:1 铸造。
    */
   FT_ABI: [
     {

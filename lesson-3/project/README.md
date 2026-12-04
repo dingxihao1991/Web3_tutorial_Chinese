@@ -48,7 +48,7 @@ uint256 public lockTime;
 setErc20Addr(你的 FT 地址)
 ```
 
-否则参与者 `mint` 时无法扣减 `fundersToAmount`。
+否则参与者 `mint` 时无法扣减 `fundersToAmountMap`。
 
 ### 4. ABI 要不要改？
 
@@ -108,7 +108,7 @@ await fundMe.fund({ value: ethers.parseEther("0.05") });
 | 已结束 | 不可以 | 不可以 | 可以 | 提取成功后可以 |
 
 - 最低参与额：合约侧约 **100 USD**（Chainlink 换算），不是前端写死的 0.1 ETH
-- FT `mint`：额度与 `fundersToAmount` **wei 1:1**，页面「可领取」按 ETH 小数位展示
+- FT `mint`：额度与 `fundersToAmountMap` **wei 1:1**，页面「可领取」按 ETH 小数位展示
 
 ## 常见问题
 

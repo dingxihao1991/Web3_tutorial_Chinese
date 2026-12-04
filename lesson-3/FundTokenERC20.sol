@@ -12,7 +12,7 @@ import {FundMe} from "./FundMe3.sol";
 
 contract FundTokenERC20 is ERC20 {
     FundMe fundMe;
-    constructor(address fundMeAddr) ERC20("FundTokenERC20", "FT") {
+    constructor(address fundMeAddr) ERC20("FundToken", "FT") {
         fundMe = FundMe(fundMeAddr);
     }
 

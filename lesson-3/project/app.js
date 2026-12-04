@@ -29,7 +29,7 @@ createApp({
       windowOpen: false,      // 是否仍在活动窗口内
       getFundSuccess: false,
       contractBalanceWei: 0n, // bigint，合约 ETH 余额（wei）
-      myFundWei: 0n,          // 我的 fundersToAmount
+      myFundWei: 0n,          // 我的 fundersToAmountMap
       walletBalanceWei: 0n,
       ftBalanceWei: 0n,
       nowSec: Math.floor(Date.now() / 1000),
@@ -368,7 +368,7 @@ createApp({
      * 从链上刷新页面展示的所有数据
      * 对应 Solidity：
      *   owner() / deploymentTimestamp() / lockTime()
-     *   fundersToAmount(addr) / getFundSuccess()
+     *   fundersToAmountMap(addr) / getFundSuccess()
      *   balanceOf(addr)（FT）
      *   以及 provider.getBalance(合约地址)
      */
@@ -386,7 +386,7 @@ createApp({
           fundMe.deploymentTimestamp(),
           fundMe.lockTime(),
           fundMe.getFundSuccess(),
-          fundMe.fundersToAmount(this.account),
+          fundMe.fundersToAmountMap(this.account),
         ]);
 
         this.ownerAddress = owner;
@@ -525,7 +525,7 @@ createApp({
 
     /**
      * 领取 FT —— 调用 Solidity: mint(amountToMint)
-     * amount 单位与 fundersToAmount 相同（wei），合约按 1:1 铸造后扣减额度
+     * amount 单位与 fundersToAmountMap 相同（wei），合约按 1:1 铸造后扣减额度
      * 这里默认「一键领取全部可领额度」
      */
     async doMintFt() {
