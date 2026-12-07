@@ -13,3 +13,5 @@ typechain-types/
 .screenshots/
 .states/
 remix.config.json
+bin/
+.workbuddy/
