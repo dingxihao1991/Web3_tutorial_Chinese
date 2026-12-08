@@ -1,0 +1,612 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>像素格子</title>
+<!--
+  依赖说明（全部用 CDN，不用 npm）：
+  1. Vue 3：页面响应式绑定（组合式 API / setup）
+  2. web3.js：连接 MetaMask、读写合约
+-->
+<script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/web3@4.16.0/dist/web3.min.js"></script>
+<style>
+  :root {
+    --bg: #f3f4f6;
+    --card: #ffffff;
+    --ink: #111827;
+    --muted: #9ca3af;
+    --border: #e5e7eb;
+    --grid-border: #e5e7eb;
+    --bar: #f3f4f6;
+    --accent: #3b82f6;
+    --ok: #059669;
+    --err: #dc2626;
+    --warn: #d97706;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    min-height: 100vh;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+      "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    color: var(--ink);
+    background-color: var(--bg);
+    background-image: radial-gradient(#d1d5db 1px, transparent 1px);
+    background-size: 22px 22px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2rem 1rem;
+    line-height: 1.5;
+  }
+
+  .card {
+    width: 100%;
+    max-width: 480px;
+    background: var(--card);
+    border-radius: 20px;
+    box-shadow: 0 10px 40px rgba(0, 0, 0, 0.08);
+    padding: 2rem 1.75rem 1.5rem;
+  }
+
+  .header {
+    text-align: center;
+    margin-bottom: 1.5rem;
+  }
+  .header h1 {
+    font-size: 1.75rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    color: #000;
+  }
+  .header p {
+    margin-top: 0.35rem;
+    font-size: 0.9rem;
+    color: var(--muted);
+  }
+
+  .grid-wrap {
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+    background: #fff;
+  }
+
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(10, 1fr);
+    width: 100%;
+    aspect-ratio: 1;
+  }
+
+  .sq {
+    background: #fff;
+    border-right: 1px solid var(--grid-border);
+    border-bottom: 1px solid var(--grid-border);
+    cursor: pointer;
+    transition: outline-color .15s, transform .1s;
+  }
+  .sq:nth-child(10n) { border-right: none; }
+  .sq:nth-child(n+91) { border-bottom: none; }
+  .sq:hover { outline: 2px solid rgba(59, 130, 246, 0.45); outline-offset: -2px; z-index: 1; }
+  .sq.sel { outline: 2px solid var(--accent); outline-offset: -2px; z-index: 2; }
+
+  .info {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+    margin: 1.1rem 0 0.9rem;
+    font-size: 0.88rem;
+    color: var(--muted);
+  }
+  .info .mono {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.8rem;
+    color: #6b7280;
+  }
+  .info .connected { color: var(--ink); }
+
+  .bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    background: var(--bar);
+    border-radius: 12px;
+    padding: 0.85rem 1rem;
+  }
+
+  .color-group {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    font-size: 0.9rem;
+    color: #6b7280;
+  }
+
+  .color-swatch {
+    position: relative;
+    width: 28px;
+    height: 28px;
+    border-radius: 4px;
+    border: 1px solid #d1d5db;
+    overflow: hidden;
+    cursor: pointer;
+    background: #000;
+    flex-shrink: 0;
+  }
+  .color-swatch input[type="color"] {
+    position: absolute;
+    inset: -4px;
+    width: calc(100% + 8px);
+    height: calc(100% + 8px);
+    border: none;
+    padding: 0;
+    cursor: pointer;
+    opacity: 0;
+  }
+
+  .btn-buy {
+    border: none;
+    border-radius: 8px;
+    background: var(--accent);
+    color: #fff;
+    font-size: 0.92rem;
+    font-weight: 600;
+    padding: 0.55rem 1.15rem;
+    cursor: pointer;
+    transition: opacity .2s, transform .15s;
+  }
+  .btn-buy:hover:not(:disabled) { opacity: 0.92; transform: translateY(-1px); }
+  .btn-buy:disabled {
+    background: #cbd5e1;
+    color: #fff;
+    cursor: not-allowed;
+    transform: none;
+  }
+
+  .status {
+    margin-top: 0.75rem;
+    font-size: 0.8rem;
+    padding: 0.55rem 0.7rem;
+    border-radius: 8px;
+    display: none;
+  }
+  .status.show { display: block; }
+  .status.info { background: #eff6ff; color: #1d4ed8; }
+  .status.ok { background: #ecfdf5; color: var(--ok); }
+  .status.err { background: #fef2f2; color: var(--err); }
+  .status.warn { background: #fffbeb; color: var(--warn); }
+
+  .hint {
+    margin-top: 0.55rem;
+    font-size: 0.75rem;
+    color: var(--muted);
+    text-align: center;
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="card">
+    <div class="header">
+      <h1>像素格子</h1>
+      <p>基于加密经济创建像素艺术</p>
+    </div>
+
+    <div class="grid-wrap">
+      <div class="grid">
+        <div
+          v-for="i in 100"
+          :key="i - 1"
+          class="sq"
+          :class="{ sel: selectedIdx === i - 1 }"
+          :style="cellStyle(i - 1)"
+          :title="cellTitle(i - 1)"
+          @click="selectCell(i - 1)"
+        ></div>
+      </div>
+    </div>
+
+    <div class="info">
+      <span>
+        钱包地址
+        <span class="mono" :class="{ connected }" :title="account || ''">
+          {{ walletDisplay }}
+        </span>
+      </span>
+      <span>当前网络 <span>{{ networkLabel }}</span></span>
+    </div>
+
+    <div class="bar">
+      <div class="color-group">
+        <span>选择颜色</span>
+        <label class="color-swatch" :style="{ background: color }" title="选择颜色">
+          <input type="color" v-model="color">
+        </label>
+      </div>
+      <button class="btn-buy" :disabled="busy" @click="onActionClick">
+        {{ actionLabel }}
+      </button>
+    </div>
+
+    <div class="status" :class="[statusType, { show: !!statusMsg }]">{{ statusMsg }}</div>
+    <p class="hint">{{ hint }}</p>
+  </div>
+</div>
+
+<script>
+/**
+ * 像素格子 — Vue3 组合式 API (setup) + MetaMask + web3.js
+ *
+ * 写法说明：
+ *  - 使用 createApp({ setup() { ... } })，无构建工具也能跑 CDN Vue3
+ *  - 状态用 ref，派生数据用 computed，生命周期用 onMounted / onBeforeUnmount
+ *  - setup 里读写 ref 要加 .value；return 给模板后模板里不用写 .value
+ */
+
+const { createApp, ref, computed, onMounted, onBeforeUnmount } = Vue;
+
+const ABI = [
+  {
+    inputs: [],
+    name: 'getSquares',
+    outputs: [{ internalType: 'uint256[]', name: '', type: 'uint256[]' }],
+    stateMutability: 'view',
+    type: 'function'
+  },
+  {
+    inputs: [
+      { internalType: 'uint8', name: 'idx', type: 'uint8' },
+      { internalType: 'uint256', name: 'color', type: 'uint256' }
+    ],
+    name: 'buySquare',
+    outputs: [],
+    stateMutability: 'payable',
+    type: 'function'
+  }
+];
+
+const PRICE_WEI = Web3.utils.toWei('0.001', 'ether');
+const EXPECTED_CHAIN_ID = 31337;
+const EXPECTED_CHAIN_HEX = '0x7a69'; // 31337
+// 本地 Anvil 部署的 BuyEarth 合约地址（见 readme.txt）
+const CONTRACT_ADDR = '0x5FbDB2315678afecb367f032d93F642f64180aa3';
+const SQUARES_POLL_MS = 3000; // 轮询 getSquares 间隔（毫秒）
+
+createApp({
+  setup() {
+    // ----- 钱包 / 合约状态 -----
+    const connected = ref(false);
+    const account = ref('');
+    const networkLabel = ref('—');
+    const squares = ref(Array(100).fill(0));
+
+    // ----- UI 状态 -----
+    const selectedIdx = ref(0);
+    const color = ref('#000000');
+    const busy = ref(false);
+    const statusType = ref('info');
+    const statusMsg = ref('');
+    const hint = ref('点击格子选中，再选择颜色并购买（0.001 ETH / 格）');
+
+    let web3 = null;
+    let ethereum = null; // 真正选中的钱包 provider（优先 MetaMask）
+    // 连接过程中切链会触发 chainChanged；若此时 location.reload，地址还没写回就被冲掉
+    let suppressProviderReload = false;
+    let squaresPollId = null; // getSquares 轮询定时器
+
+    // 多钱包并存时，window.ethereum 可能被 OKX/Phantom 等抢走并报 evmAsk.js Unexpected error
+    // 这里尽量找到真正的 MetaMask；找不到再退回 window.ethereum
+    function getEthereumProvider() {
+      const eth = window.ethereum;
+      if (!eth) return null;
+      const candidates = Array.isArray(eth.providers) && eth.providers.length
+        ? eth.providers
+        : [eth];
+      const metamask = candidates.find(
+        (p) => p && p.isMetaMask && !p.isOkxWallet && !p.isOKExWallet && !p.isPhantom
+      );
+      return metamask || eth;
+    }
+
+    // =========================================================
+    // computed
+    // =========================================================
+    const walletDisplay = computed(() => {
+      if (!connected.value || !account.value) return '未连接';
+      return shortAddr(account.value);
+    });
+
+    const actionLabel = computed(() => {
+      if (busy.value) return '处理中…';
+      return connected.value ? '购买格子' : '连接钱包';
+    });
+
+    // =========================================================
+    // 工具函数
+    // =========================================================
+    function shortAddr(addr) {
+      if (!addr) return '';
+      return addr.slice(0, 6) + '…' + addr.slice(-4);
+    }
+
+    function toCssColor(n) {
+      return '#' + Number(n).toString(16).padStart(6, '0');
+    }
+
+    function show(type, msg) {
+      statusType.value = type;
+      statusMsg.value = msg;
+    }
+
+    function cellStyle(i) {
+      const v = squares.value[i] || 0;
+      return v ? { background: toCssColor(v) } : {};
+    }
+
+    function cellTitle(i) {
+      const v = squares.value[i] || 0;
+      return '#' + i + (v ? ' · ' + toCssColor(v) : ' · 空');
+    }
+
+    function selectCell(i) {
+      selectedIdx.value = i;
+      hint.value = '已选中格子 #' + i + ' · 0.001 ETH / 格';
+    }
+
+    // =========================================================
+    // 钱包 / 网络
+    // =========================================================
+    // 确保 MetaMask 当前网络是本地 Anvil（Chain ID 31337）；不对就切换，没有就添加
+    async function ensureAnvilNetwork() {
+      // 向钱包查询当前链 ID（返回十六进制字符串，如 "0x7a69"），转成十进制数字方便比较
+      const chainId = Number(await ethereum.request({ method: 'eth_chainId' }));
+      // 已经是 Anvil，无需操作，直接成功返回
+      if (chainId === EXPECTED_CHAIN_ID) return true;
+
+      try {
+        // 尝试切换到 Anvil；钱包会弹出「切换网络」确认框
+        await ethereum.request({
+          method: 'wallet_switchEthereumChain',
+          params: [{ chainId: EXPECTED_CHAIN_HEX }] // 必须传十六进制链 ID，如 "0x7a69"
+        });
+        return true; // 切换成功
+      } catch (e) {
+        // 4902：钱包里还没有这条自定义链；部分环境错误码会包在 e.data.originalError 里
+        if (e.code === 4902 || (e.data && e.data.originalError && e.data.originalError.code === 4902)) {
+          // 把 Anvil 网络信息写入 MetaMask，用户确认后即可使用
+          await ethereum.request({
+            method: 'wallet_addEthereumChain',
+            params: [{
+              chainId: EXPECTED_CHAIN_HEX, // 31337 的十六进制
+              chainName: 'Anvil', // 钱包里显示的网络名称
+              nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 }, // 原生币信息
+              rpcUrls: ['http://127.0.0.1:8545'] // 本机 anvil 默认 RPC
+            }]
+          });
+          return true; // 添加（并通常自动切过去）成功
+        }
+        throw e; // 用户拒绝切换等其他错误，继续向上抛给 connect 的 catch
+      }
+    }
+
+    async function checkNetwork() {
+      const chainId = Number(await web3.eth.getChainId());
+      if (chainId === EXPECTED_CHAIN_ID) {
+        networkLabel.value = 'Anvil (31337)';
+        show('ok', '已连接本地 Anvil 网络。');
+        return true;
+      }
+      networkLabel.value = 'Chain ID ' + chainId;
+      show('warn', '当前网络不是 Anvil（Chain ID 31337），请在 MetaMask 中切换。');
+      return false;
+    }
+
+    // 连接 MetaMask：请求账户授权，切到 Anvil，并尝试加载格子
+    async function connect() {
+      // 优先拿真正的 MetaMask；多钱包时不要直接用被劫持的 window.ethereum
+      ethereum = getEthereumProvider();
+      if (!ethereum) {
+        show('err', '未检测到 MetaMask，请先安装并启用。');
+        return; // 无法继续，直接退出
+      }
+      try {
+        show('info', '正在请求连接钱包…'); // 提示用户即将弹出授权框
+        // 用选中的 provider 创建 web3 实例，后续读写链都靠它
+        web3 = new Web3(ethereum);
+
+        // 先撤销本站旧授权（若支持），再重新申请，保证每次连接都会弹出授权框选账户
+        try {
+          await ethereum.request({
+            method: 'wallet_revokePermissions',
+            params: [{ eth_accounts: {} }]
+          });
+        } catch (_) {
+          // 部分钱包不支持 revoke，忽略后继续走 requestPermissions
+        }
+        // 每次都会弹出权限/账户选择窗口（比单独 eth_requestAccounts 更强制）
+        await ethereum.request({
+          method: 'wallet_requestPermissions',
+          params: [{ eth_accounts: {} }]
+        });
+        // 授权通过后读取当前可用账户；accounts[0] 为本次选中账户
+        const accounts = await ethereum.request({ method: 'eth_requestAccounts' });
+        // 用户拒绝授权，或钱包里没有可用账户
+        if (!accounts || !accounts.length) {
+          show('err', '未获取到账户，请在 MetaMask 中授权。');
+          return; // 没有账户则无法交易，退出
+        }
+
+        // 先回写地址/连接状态，再去切网络（切链可能很慢或弹窗，不能挡 UI 回写）
+        connected.value = true;
+        account.value = accounts[0];
+
+        // 切链会触发 chainChanged；连接未完成前禁止整页刷新，否则地址回写会被冲掉
+        suppressProviderReload = true;
+        try {
+          await ensureAnvilNetwork(); // 确保当前链是本地 Anvil（31337），必要时切换/添加
+        } finally {
+          suppressProviderReload = false;
+        }
+
+        await checkNetwork(); // 再读一次 chainId，更新网络文案与状态提示
+        await maybeLoadSquares(); // 连接成功后先读一次格子
+        startSquaresPoll(); // 之后定时轮询，控制台实时打印 squares
+      } catch (e) {
+        // 用户点拒绝、切链失败、或其他钱包抢 provider 等都会进这里
+        show('err', '连接失败：' + (e.message || e));
+      }
+    }
+
+    // =========================================================
+    // 合约读写
+    // =========================================================
+    function getContract() {
+      if (!web3) {
+        show('err', '请先连接钱包。');
+        return null;
+      }
+      return new web3.eth.Contract(ABI, CONTRACT_ADDR);
+    }
+
+    async function maybeLoadSquares() {
+      if (!web3) return;
+      await loadSquares(false);
+    }
+
+    // quiet=true：轮询时静默失败，避免反复弹错误条
+    async function loadSquares(announce, quiet) {
+      const contract = getContract();
+      if (!contract) return;
+      try {
+        const data = await contract.methods.getSquares().call();
+        squares.value = data.map((v) => Number(v));
+        console.log('squares', squares.value); // 控制台打印当前链上 100 格颜色
+        if (announce !== false) show('info', '已加载 ' + squares.value.length + ' 个格子。');
+      } catch (e) {
+        if (quiet) {
+          console.warn('轮询 getSquares 失败：', e.message || e);
+          return;
+        }
+        show('err', '读取格子失败：' + (e.message || e));
+      }
+    }
+
+    // 定时调用 getSquares：刷新格子 UI，并在控制台打印 squares（不改合约）
+    function startSquaresPoll() {
+      stopSquaresPoll();
+      squaresPollId = setInterval(() => {
+        if (!web3) return;
+        loadSquares(false, true);
+      }, SQUARES_POLL_MS);
+    }
+
+    function stopSquaresPoll() {
+      if (squaresPollId) {
+        clearInterval(squaresPollId);
+        squaresPollId = null;
+      }
+    }
+
+    async function buy() {
+      const contract = getContract();
+      if (!contract || !account.value) return;
+
+      const ok = await checkNetwork();
+      if (!ok) return;
+
+      const idx = selectedIdx.value;
+      if (idx < 0 || idx > 99) {
+        show('err', '请先点击选择一个格子。');
+        return;
+      }
+      const colorNum = parseInt(color.value.slice(1), 16);
+
+      busy.value = true;
+      show('info', '等待 MetaMask 确认交易…');
+      try {
+        await contract.methods.buySquare(idx, colorNum).send({
+          from: account.value,
+          value: PRICE_WEI
+        });
+        show('ok', '购买成功：格子 #' + idx + ' 已更新。');
+        await loadSquares(false);
+      } catch (e) {
+        show('err', '交易失败：' + (e.message || e));
+      } finally {
+        busy.value = false;
+      }
+    }
+
+    function onActionClick() {
+      if (!connected.value) connect();
+      else buy();
+    }
+
+    // =========================================================
+    // 生命周期
+    // =========================================================
+    function onAccountsChanged(accounts) {
+      if (suppressProviderReload) return;
+      // 连接过程外换账户：同步页面地址；若全部断开则回到未连接
+      if (!accounts || !accounts.length) {
+        connected.value = false;
+        account.value = '';
+        networkLabel.value = '—';
+        stopSquaresPoll(); // 断开授权后停止轮询
+        return;
+      }
+      account.value = accounts[0];
+      connected.value = true;
+    }
+
+    function onChainChanged() {
+      // 连接中的切链不要 reload；连接完成后再换网络才刷新，避免状态丢失
+      if (suppressProviderReload) return;
+      location.reload();
+    }
+
+    onMounted(() => {
+      const provider = getEthereumProvider();
+      if (provider && provider.on) {
+        provider.on('accountsChanged', onAccountsChanged);
+        provider.on('chainChanged', onChainChanged);
+      }
+    });
+
+    onBeforeUnmount(() => {
+      stopSquaresPoll();
+      const provider = ethereum || getEthereumProvider();
+      if (provider && provider.removeListener) {
+        provider.removeListener('accountsChanged', onAccountsChanged);
+        provider.removeListener('chainChanged', onChainChanged);
+      }
+    });
+
+    return {
+      connected,
+      account,
+      networkLabel,
+      squares,
+      selectedIdx,
+      color,
+      busy,
+      statusType,
+      statusMsg,
+      hint,
+      walletDisplay,
+      actionLabel,
+      cellStyle,
+      cellTitle,
+      selectCell,
+      onActionClick
+    };
+  }
+}).mount('#app');
+</script>
+</body>
+</html>

@@ -16,7 +16,6 @@ contract BuyEarth {
     uint [100] private squares;
 
     // 构造函数：仅在部署时执行一次；后面的数字是部署耗费的 gas 记录
-    // 343418 gas 318800 gas
     constructor() {
         // 把部署者地址赋给 owner；msg.sender 即当前调用者（这里是部署者）
         owner = msg.sender;
@@ -32,8 +31,7 @@ contract BuyEarth {
             // 逐个赋值：从 storage（squares）读出写入 memory（_squares）
             _squares[i] = squares[i];
         }
-        // for 循环结束
-
+    
         // 返回内存数组；之所以拷贝是因为定长数组 uint[100] 不能直接作为返回值
         return _squares;
     }
@@ -55,6 +53,6 @@ contract BuyEarth {
         // 写入状态：把第 idx 个格子的颜色更新为传入的 color
         squares[idx] = color;
     }
-    // buySquare 结束
+
 }
-// 合约结束
+
