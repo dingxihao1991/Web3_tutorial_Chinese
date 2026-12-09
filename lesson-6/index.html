@@ -287,7 +287,8 @@ createApp({
 
     // ----- UI 状态 -----
     const selectedIdx = ref(0);
-    const color = ref('#000000');
+    // 不要用 #000000：链上 0 既表示「空」也表示黑色，页面无法区分，看起来像没买成功
+    const color = ref('#3b82f6');
     const busy = ref(false);
     const statusType = ref('info');
     const statusMsg = ref('');
@@ -345,12 +346,13 @@ createApp({
 
     function cellStyle(i) {
       const v = squares.value[i] || 0;
+      // 合约用 0 表示未购买；非 0 才上色（因此选纯黑 #000000 会看起来仍是空格）
       return v ? { background: toCssColor(v) } : {};
     }
 
     function cellTitle(i) {
       const v = squares.value[i] || 0;
-      return '#' + i + (v ? ' · ' + toCssColor(v) : ' · 空');
+      return '#' + i + (v ? ' · ' + toCssColor(v) : ' · 空（或纯黑#000000）');
     }
 
     function selectCell(i) {
