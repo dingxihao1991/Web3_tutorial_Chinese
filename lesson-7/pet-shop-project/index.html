@@ -75,6 +75,9 @@
      * 多钱包并存时，window.ethereum 可能被 OKX/Phantom 等抢走，
      * 控制台会出现 evmMask.js Unexpected error。
      * 这里优先选真正的 MetaMask。
+     * 
+     * 内存里读 window.ethereum / providers，选一个对象返回，不会弹任何钱包窗口
+     * 
      */
     function getEthereumProvider() {
       const eth = window.ethereum;
@@ -230,28 +233,88 @@
           return true;
         }
 
-        // 确保已连接 MetaMask，并拿到 provider / signer / account
+        // 认养等写操作：已授权则静默复用，未授权才弹窗
         async function ensureWallet() {
           ethereum = getEthereumProvider();
           if (!ethereum) {
             throw new Error("未检测到 MetaMask，请先安装并解锁钱包");
           }
 
-          // eth_requestAccounts：未授权时会弹窗；已授权则直接返回
           provider = new ethers.BrowserProvider(ethereum);
-          await provider.send("eth_requestAccounts", []);
+          await ethereum.request({ method: "eth_requestAccounts" });
           await ensureSepoliaNetwork();
-          // 切链后建议重建一次 provider/signer
           await bindWalletSession();
         }
 
-        // 页面「连接钱包」按钮
+        // 等待 revoke 生效（accounts 变空），避免立刻 request 时仍用旧授权、不弹窗
+        function waitAccountsCleared(timeoutMs = 800) {
+          return new Promise((resolve) => {
+            let done = false;
+            const finish = () => {
+              if (done) return;
+              done = true;
+              ethereum.removeListener("accountsChanged", onChanged);
+              resolve();
+            };
+            const onChanged = (accounts) => {
+              if (!accounts || accounts.length === 0) finish();
+            };
+            ethereum.on("accountsChanged", onChanged);
+            setTimeout(finish, timeoutMs);
+          });
+        }
+
+        // 页面「连接钱包 / 账户」按钮：强制弹出 MetaMask 选账户
         async function connectWallet() {
           error.value = "";
           try {
-            await ensureWallet();
+            ethereum = getEthereumProvider();
+            if (!ethereum) {
+              throw new Error("未检测到 MetaMask，请先安装并解锁钱包");
+            }
+
+            // 先清本地状态，按钮文案回到「连接钱包」
+            account.value = "";
+            signer = null;
+            provider = null;
+
+            status.value = "正在打开钱包，请在 MetaMask 弹窗中选择账户…";
+
+            // 1) 撤销本站授权，否则已连接时 requestPermissions 可能不弹窗
+            try {
+              await ethereum.request({
+                method: "wallet_revokePermissions",
+                params: [{ eth_accounts: {} }],
+              });
+              await waitAccountsCleared();
+            } catch (e) {
+              console.warn("wallet_revokePermissions 不可用或失败", e);
+            }
+
+            // 2) 重新申请权限 —— 这里应弹出账户选择
+            await ethereum.request({
+              method: "wallet_requestPermissions",
+              params: [{ eth_accounts: {} }],
+            });
+
+            // 3) 读取本次选中的账户
+            const accounts = await ethereum.request({
+              method: "eth_requestAccounts",
+            });
+            if (!accounts || !accounts.length) {
+              throw new Error("未获取到账户，请在 MetaMask 中选一个账户");
+            }
+
+            // 4) 再切 Sepolia（切网弹窗和选账户分开，避免看起来像没弹出选账户）
+            await ensureSepoliaNetwork();
+            await bindWalletSession();
+
             status.value = `已连接钱包：${shortAccount.value}（Sepolia）`;
+            try {
+              await refreshAdopters();
+            } catch (_) {}
           } catch (e) {
+            console.error("connectWallet failed", e);
             if (e?.code === 4001) {
               error.value = "你在 MetaMask 里拒绝了授权，请重新点击连接。";
             } else {
@@ -280,6 +343,7 @@
           const contract = getContract(false);
           const list = await contract.getAdopters();
           adopters.value = list.map((addr) => String(addr));
+          console.log("adopters", adopters.value);
         }
 
         // 点击某只宠物的 Adopt：发交易调用合约 adopt(petId)
