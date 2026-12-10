@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Pete's Pet Shop</title>
+  <link rel="stylesheet" href="./css/style.css" />
+  <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/ethers@6.13.5/dist/ethers.umd.min.js"></script>
+</head>
+<body>
+  <div id="app" class="page">
+    <header class="header">
+      <div>
+        <h1>Pete's Pet Shop</h1>
+        <p>Vue 3 + ethers.js · 宠物数据来自 pets.json，认养状态来自 Adoption 合约</p>
+      </div>
+      <div class="wallet">
+        <button class="secondary" type="button" @click="connectWallet">
+          {{ account ? shortAccount : "连接钱包" }}
+        </button>
+        <button type="button" @click="saveAndLoad">加载认养状态</button>
+      </div>
+    </header>
+
+    <div class="status" :class="{ error: !!error }">
+      <div>{{ status }}</div>
+      <div v-if="error">{{ error }}</div>
+    </div>
+
+    <section class="pets">
+      <article v-for="pet in pets" :key="pet.id" class="pet">
+        <h3>{{ pet.name }}</h3>
+        <img :src="pet.picture" :alt="pet.name" />
+        <dl>
+          <dt>Breed</dt>
+          <dd>{{ pet.breed }}</dd>
+          <dt>Age</dt>
+          <dd>{{ pet.age }}</dd>
+          <dt>Location</dt>
+          <dd>{{ pet.location }}</dd>
+        </dl>
+        <p v-if="isAdopted(pet.id)" class="adopter">
+          Adopter: {{ adopters[pet.id] }}
+        </p>
+        <button
+          type="button"
+          :class="{ adopted: isAdopted(pet.id) }"
+          :disabled="isAdopted(pet.id) || busyId === pet.id"
+          @click="adopt(pet.id)"
+        >
+          <template v-if="busyId === pet.id">处理中...</template>
+          <template v-else-if="isAdopted(pet.id)">Success</template>
+          <template v-else>Adopt</template>
+        </button>
+      </article>
+    </section>
+  </div>
+
+  <script>
+    // 从 Vue 全局对象解构常用 API
+    const { createApp, ref, computed, onMounted } = Vue;
+
+    // 空地址：合约里未认养的宠物对应的默认值
+    const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
+
+    // Sepolia 上已部署的 Adoption 合约地址（重新部署后改这里）
+    const CONTRACT_ADDR = "0x3C45C0296024eBDeA514e12d8080A004bf1658a6";
+
+    // Sepolia 链 ID（十进制 / 十六进制）
+    const SEPOLIA_CHAIN_ID = 11155111;
+    const SEPOLIA_CHAIN_HEX = "0xaa36a7";
+
+    /**
+     * 多钱包并存时，window.ethereum 可能被 OKX/Phantom 等抢走，
+     * 控制台会出现 evmMask.js Unexpected error。
+     * 这里优先选真正的 MetaMask。
+     */
+    function getEthereumProvider() {
+      const eth = window.ethereum;
+      if (!eth) return null;
+      const candidates =
+        Array.isArray(eth.providers) && eth.providers.length
+          ? eth.providers
+          : [eth];
+      const metamask = candidates.find(
+        (p) => p && p.isMetaMask && !p.isOkxWallet && !p.isOKExWallet && !p.isPhantom
+      );
+      return metamask || eth;
+    }
+
+    // Adoption 合约 ABI（与 contracts/Adoption.sol 对应）
+    // ethers 用它知道有哪些方法、参数和返回值
+    const ABI = [
+      {
+        // 按索引读取单个认养人地址：adopters(petId)
+        constant: true,
+        inputs: [{ name: "", type: "uint256" }],
+        name: "adopters",
+        outputs: [{ name: "", type: "address" }],
+        payable: false,
+        stateMutability: "view",
+        type: "function",
+      },
+      {
+        // 认养指定宠物：adopt(petId)，会写入链上状态（需要发交易）
+        constant: false,
+        inputs: [{ name: "petId", type: "uint256" }],
+        name: "adopt",
+        outputs: [{ name: "", type: "uint256" }],
+        payable: false,
+        stateMutability: "nonpayable",
+        type: "function",
+      },
+      {
+        // 一次性读取全部 16 个认养人地址：getAdopters()
+        constant: true,
+        inputs: [],
+        name: "getAdopters",
+        outputs: [{ name: "", type: "address[16]" }],
+        payable: false,
+        stateMutability: "view",
+        type: "function",
+      },
+    ];
+
+    createApp({
+      setup() {
+        // ----- 页面响应式状态 -----
+        const pets = ref([]); // 来自 pets.json 的宠物列表
+        const adopters = ref(Array(16).fill(ZERO_ADDRESS)); // 链上认养地址列表
+        const account = ref(""); // 当前钱包账户
+        const status = ref("正在加载宠物数据..."); // 顶部提示文案
+        const error = ref(""); // 错误信息
+        const busyId = ref(null); // 正在认养中的宠物 id（用于禁用按钮）
+
+        // ethers 连接对象：provider 只读链，signer 可签名发交易
+        let ethereum = null; // 选中的钱包注入对象（优先 MetaMask）
+        let provider = null;
+        let signer = null;
+
+        // 钱包地址缩短展示，例如 0x1234...abcd
+        const shortAccount = computed(() => {
+          if (!account.value) return "";
+          return `${account.value.slice(0, 6)}...${account.value.slice(-4)}`;
+        });
+
+        // 判断某只宠物是否已被认养（地址不是零地址）
+        function isAdopted(petId) {
+          const addr = adopters.value[petId];
+          return addr && addr.toLowerCase() !== ZERO_ADDRESS;
+        }
+
+        // 加载本地宠物展示数据（与合约无关）
+        async function loadPets() {
+          const res = await fetch("./pets.json");
+          if (!res.ok) throw new Error("无法加载 pets.json");
+          pets.value = await res.json();
+        }
+
+        // 确保当前网络是 Sepolia；不对就请求切换
+        async function ensureSepoliaNetwork() {
+          const chainId = Number(
+            await ethereum.request({ method: "eth_chainId" })
+          );
+          if (chainId === SEPOLIA_CHAIN_ID) return;
+
+          try {
+            await ethereum.request({
+              method: "wallet_switchEthereumChain",
+              params: [{ chainId: SEPOLIA_CHAIN_HEX }],
+            });
+          } catch (e) {
+            // 4902：钱包里还没有这条链，尝试添加
+            if (e?.code === 4902) {
+              await ethereum.request({
+                method: "wallet_addEthereumChain",
+                params: [
+                  {
+                    chainId: SEPOLIA_CHAIN_HEX,
+                    chainName: "Sepolia",
+                    nativeCurrency: {
+                      name: "Sepolia ETH",
+                      symbol: "ETH",
+                      decimals: 18,
+                    },
+                    rpcUrls: ["https://rpc.sepolia.org"],
+                    blockExplorerUrls: ["https://sepolia.etherscan.io"],
+                  },
+                ],
+              });
+              return;
+            }
+            throw e;
+          }
+        }
+
+        // 用已有 ethereum 实例刷新 provider / signer / account
+        async function bindWalletSession() {
+          provider = new ethers.BrowserProvider(ethereum);
+          signer = await provider.getSigner();
+          account.value = await signer.getAddress();
+        }
+
+        // 刷新页面后静默恢复：eth_accounts 不会弹窗，只返回本站已授权账户
+        async function tryRestoreWallet() {
+          ethereum = getEthereumProvider();
+          if (!ethereum) return false;
+
+          const accounts = await ethereum.request({ method: "eth_accounts" });
+          if (!accounts || !accounts.length) return false;
+
+          await bindWalletSession();
+
+          const chainId = Number(
+            await ethereum.request({ method: "eth_chainId" })
+          );
+          if (chainId !== SEPOLIA_CHAIN_ID) {
+            status.value = `已恢复钱包：${shortAccount.value}（当前不是 Sepolia，认养前请切换网络）`;
+            return true;
+          }
+
+          try {
+            await refreshAdopters();
+            status.value = `已恢复连接：${shortAccount.value}（Sepolia）`;
+          } catch (e) {
+            status.value = `已恢复连接：${shortAccount.value}，但读取认养状态失败`;
+            error.value = e?.reason || e?.shortMessage || e?.message || String(e);
+          }
+          return true;
+        }
+
+        // 确保已连接 MetaMask，并拿到 provider / signer / account
+        async function ensureWallet() {
+          ethereum = getEthereumProvider();
+          if (!ethereum) {
+            throw new Error("未检测到 MetaMask，请先安装并解锁钱包");
+          }
+
+          // eth_requestAccounts：未授权时会弹窗；已授权则直接返回
+          provider = new ethers.BrowserProvider(ethereum);
+          await provider.send("eth_requestAccounts", []);
+          await ensureSepoliaNetwork();
+          // 切链后建议重建一次 provider/signer
+          await bindWalletSession();
+        }
+
+        // 页面「连接钱包」按钮
+        async function connectWallet() {
+          error.value = "";
+          try {
+            await ensureWallet();
+            status.value = `已连接钱包：${shortAccount.value}（Sepolia）`;
+          } catch (e) {
+            if (e?.code === 4001) {
+              error.value = "你在 MetaMask 里拒绝了授权，请重新点击连接。";
+            } else {
+              error.value = e?.reason || e?.shortMessage || e?.message || String(e);
+            }
+            status.value = "连接钱包失败";
+          }
+        }
+
+        /**
+         * 创建合约实例
+         * @param {boolean} withSigner - true 用于写操作（adopt），false 用于只读（getAdopters）
+         */
+        function getContract(withSigner = false) {
+          if (!provider) throw new Error("请先连接钱包");
+
+          return new ethers.Contract(
+            CONTRACT_ADDR,
+            ABI,
+            withSigner ? signer : provider
+          );
+        }
+
+        // 从链上读取认养列表，刷新按钮「Adopt / Success」状态
+        async function refreshAdopters() {
+          const contract = getContract(false);
+          const list = await contract.getAdopters();
+          adopters.value = list.map((addr) => String(addr));
+        }
+
+        // 点击某只宠物的 Adopt：发交易调用合约 adopt(petId)
+        async function adopt(petId) {
+          error.value = "";
+          busyId.value = petId;
+          try {
+            // 若尚未连接钱包，先连
+            if (!account.value) await ensureWallet();
+            // 写操作需要带 signer 的合约实例
+            const contract = getContract(true);
+            status.value = `正在提交认养交易（宠物 #${petId}）...`;
+            // 发送交易（MetaMask 会弹窗确认；本教程不付认养费，但仍需 gas）
+            const tx = await contract.adopt(petId);
+            status.value = `等待确认：${tx.hash.slice(0, 10)}...`;
+            // 等待交易上链确认
+            await tx.wait();
+            // 重新拉取认养状态，更新 UI
+            await refreshAdopters();
+            status.value = `认养成功：宠物 #${petId}`;
+          } catch (e) {
+            error.value = e?.reason || e?.shortMessage || e?.message || String(e);
+            status.value = "认养失败";
+          } finally {
+            busyId.value = null;
+          }
+        }
+
+        // 「加载认养状态」：连接钱包后读取链上 getAdopters
+        async function saveAndLoad() {
+          error.value = "";
+          try {
+            if (!account.value) await ensureWallet();
+            await refreshAdopters();
+            status.value = `已加载链上认养状态（合约 ${CONTRACT_ADDR.slice(0, 8)}...）`;
+          } catch (e) {
+            error.value = e?.reason || e?.shortMessage || e?.message || String(e);
+          }
+        }
+
+        // 页面挂载后：加载宠物 JSON，尝试恢复钱包，并监听账户/网络变化
+        onMounted(async () => {
+          try {
+            await loadPets();
+
+            const eth = getEthereumProvider();
+            if (eth) {
+              eth.on("accountsChanged", async (accounts) => {
+                account.value = accounts[0] || "";
+                ethereum = eth;
+                if (account.value) {
+                  await bindWalletSession();
+                  status.value = `账户已切换：${shortAccount.value}`;
+                  try {
+                    await refreshAdopters();
+                  } catch (_) {}
+                } else {
+                  signer = null;
+                  provider = null;
+                  status.value = "钱包已断开，请重新连接";
+                }
+              });
+
+              eth.on("chainChanged", async () => {
+                // 切链后重建会话；MetaMask 有时会整页刷新，这里兜底
+                if (!account.value) return;
+                ethereum = eth;
+                await bindWalletSession();
+                const chainId = Number(
+                  await ethereum.request({ method: "eth_chainId" })
+                );
+                if (chainId === SEPOLIA_CHAIN_ID) {
+                  try {
+                    await refreshAdopters();
+                    status.value = `网络已切换到 Sepolia：${shortAccount.value}`;
+                  } catch (e) {
+                    error.value =
+                      e?.reason || e?.shortMessage || e?.message || String(e);
+                  }
+                } else {
+                  status.value = `当前网络不是 Sepolia（chainId=${chainId}）`;
+                }
+              });
+            }
+
+            // 若本站曾经授权过，刷新后自动恢复，无需再点「连接钱包」
+            const restored = await tryRestoreWallet();
+            if (!restored) {
+              status.value = "宠物数据已加载。请连接 MetaMask（Sepolia）后认养。";
+            }
+          } catch (e) {
+            error.value = e?.message || String(e);
+            status.value = "初始化失败";
+          }
+        });
+
+        // 暴露给模板使用的数据和方法
+        return {
+          pets,
+          adopters,
+          account,
+          shortAccount,
+          status,
+          error,
+          busyId,
+          isAdopted,
+          connectWallet,
+          saveAndLoad,
+          adopt,
+        };
+      },
+    }).mount("#app");
+  </script>
+</body>
+</html>

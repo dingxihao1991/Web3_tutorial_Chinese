@@ -408,7 +408,13 @@ createApp({
       return false;
     }
 
-    // 连接 MetaMask：请求账户授权，切到 Anvil，并尝试加载格子
+    // 是否在本机打开（file:// 或 localhost）；GitHub Pages 等线上环境不要强切 Anvil
+    function isLocalHost() {
+      const h = location.hostname;
+      return h === 'localhost' || h === '127.0.0.1' || location.protocol === 'file:';
+    }
+
+    // 连接 MetaMask：请求账户授权；本机再尝试切 Anvil 并加载格子
     async function connect() {
       // 优先拿真正的 MetaMask；多钱包时不要直接用被劫持的 window.ethereum
       ethereum = getEthereumProvider();
@@ -447,19 +453,28 @@ createApp({
         connected.value = true;
         account.value = accounts[0];
 
-        // 切链会触发 chainChanged；连接未完成前禁止整页刷新，否则地址回写会被冲掉
-        suppressProviderReload = true;
-        try {
-          await ensureAnvilNetwork(); // 确保当前链是本地 Anvil（31337），必要时切换/添加
-        } finally {
-          suppressProviderReload = false;
+        // 仅本机强切 Anvil；GitHub Pages 上切 127.0.0.1 常被用户拒绝或被钱包拦截，不应整段连接失败
+        if (isLocalHost()) {
+          suppressProviderReload = true;
+          try {
+            await ensureAnvilNetwork();
+          } catch (netErr) {
+            // 4001 = 用户在切网/加网弹窗点了拒绝
+            show('warn', '账户已连接，但未切换到 Anvil：' + (netErr.message || netErr));
+          } finally {
+            suppressProviderReload = false;
+          }
         }
 
         await checkNetwork(); // 再读一次 chainId，更新网络文案与状态提示
         await maybeLoadSquares(); // 连接成功后先读一次格子
         startSquaresPoll(); // 之后定时轮询，控制台实时打印 squares
       } catch (e) {
-        // 用户点拒绝、切链失败、或其他钱包抢 provider 等都会进这里
+        // 4001：授权弹窗被拒绝或关闭
+        if (e && (e.code === 4001 || /rejected/i.test(String(e.message || e)))) {
+          show('err', '你在 MetaMask 里拒绝或关闭了授权，请重新点击连接并在弹窗中确认。');
+          return;
+        }
         show('err', '连接失败：' + (e.message || e));
       }
     }
